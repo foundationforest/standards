@@ -4,7 +4,7 @@
 
 import { entropyToMnemonic, mnemonicToEntropy, validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
-import { SEED_LENGTH, assertBytes } from './hkdf.ts'
+import { SEED_LENGTH, assertBytes } from './recipe.ts'
 
 export const WORD_COUNT = 24
 

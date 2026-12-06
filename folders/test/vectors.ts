@@ -8,7 +8,7 @@
 
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { fieldHash, mainKey, seedNumber } from '@foundationforest/keys'
+import { fieldHash, mainKey, seedNumber } from '@foundationforest/old-keys'
 import { signStamp, stampNumberOf, stampToJson } from '@foundationforest/proofs'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { hex } from '../src/bytes.ts'

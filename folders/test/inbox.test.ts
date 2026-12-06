@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { accessKey } from '@foundationforest/keys'
+import { accessKey } from '@foundationforest/old-keys'
 import { fetchFile, leave, readAll, readFolder, readInbox, upload, write } from '../src/client.ts'
 import { FolderError } from '../src/fail.ts'
 import { LOCKED_FILE_TYPE, fileOf, filesOf, lockedFileName } from '../src/files.ts'

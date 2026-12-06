@@ -13,7 +13,7 @@
 // before its until. No access key writes `profile`, so that is refused here.
 
 import { sha256 } from '@noble/hashes/sha2.js'
-import { type Point, checkBytes, packSignature, publicKeyOf, signBytes, unpackSignature } from '@foundationforest/keys/curve'
+import { type Point, checkBytes, packSignature, publicKeyOf, signBytes, unpackSignature } from '@foundationforest/old-keys/curve'
 import { b64u, hex, utf8 } from './bytes.ts'
 import { type Json, canonical, checkValue, parseCanonical } from './canonical.ts'
 import { fail } from './fail.ts'

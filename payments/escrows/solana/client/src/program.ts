@@ -3,7 +3,7 @@
 //
 // Everything here is fixed with the program, which cannot change once deployed to Solana's mainnet.
 // These bytes are what clients and indexes read and write forever, so this file is written out by hand rather than generated: a reader can check it
-// against `escrows/solana/program/src/lib.rs` line by line, and the Rust tests encode the same
+// against `payments/escrows/solana/program/src/lib.rs` line by line, and the Rust tests encode the same
 // bytes independently, so a drift on either side fails a test. An escrow of v3, v2 or v1, earlier
 // programs no longer in this repo, is read with that program's own client, in this repo's git
 // history: v3's bytes are these, but its rules are not (a stop there also turns off `take_back`).
@@ -251,7 +251,7 @@ export type Token = { mint: PublicKey; program: PublicKey; decimals: number }
  * program's own error name where `create` would refuse it: wrapped SOL of either program, or a
  * Token-2022 mint with a transfer fee or that cannot be transferred. Whatever else the token's
  * maker can do with its mint (freeze, pause, a permanent delegate, a transfer hook) is accepted;
- * `escrows/solana/security-checklist.md` lists each, with the test that pins it.
+ * `payments/escrows/solana/security-checklist.md` lists each, with the test that pins it.
  */
 export function tokenOf(mint: PublicKey, account: { owner: PublicKey; data: Uint8Array }): Token {
   const program = account.owner

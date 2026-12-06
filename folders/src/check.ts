@@ -12,7 +12,7 @@
 // host that charges to join or caps sizes, give a seed whose folders under CHECK_LABELS the host
 // holds already, and on a host that charges for writes, its payment.
 
-import { mainKey, newAccessKey, openingHalf, serviceKey } from '@foundationforest/keys'
+import { mainKey, newAccessKey, openingHalf, serviceKey } from '@foundationforest/old-keys'
 import { hex, utf8 } from './bytes.ts'
 import { canonical } from './canonical.ts'
 import { type Payment, READ_TIMEOUT_MS, type Result, fetchFile, getFile, readAll, readInbox, readPage } from './client.ts'

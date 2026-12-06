@@ -12,7 +12,7 @@
 
 import { poseidon3 } from 'poseidon-lite/poseidon3'
 
-import { type Signature, addressOf, checkWithPublicKey, pointOf, serviceKey, signWithScalar } from '@foundationforest/keys'
+import { type Signature, addressOf, checkWithPublicKey, pointOf, serviceKey, signWithScalar } from '@foundationforest/old-keys'
 import { isFieldElement, nameHashOf } from './field.ts'
 
 /** A verifier's key: the address of its EdDSA public key on Baby Jubjub, the point packed into 32 bytes, in base58. */

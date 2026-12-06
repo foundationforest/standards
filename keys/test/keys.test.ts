@@ -1,535 +1,379 @@
-import { test } from 'node:test'
+// Every value in vectors.json, for the seed 00 01 … 1f, recomputed without the library: HKDF,
+// SHA-256, ECDSA and AES-GCM by Node's own, P-384's arithmetic and HPKE's key schedule by hand, and
+// the post-quantum keys by @noble/post-quantum called directly. Then what the library must refuse.
+
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { hkdf as nobleHkdf } from '@noble/hashes/hkdf.js'
-import { sha256 } from '@noble/hashes/sha2.js'
-import { createECDH, createHash, createPublicKey, verify as nodeVerify } from 'node:crypto'
-import { keccak_256 } from '@noble/hashes/sha3.js'
-import { base58, bech32, hex } from '@scure/base'
-import { ed25519 } from '@noble/curves/ed25519.js'
-import { secp256k1 } from '@noble/curves/secp256k1.js'
-import { MLKEM768X25519 } from '@noble/post-quantum/hybrid.js'
-import { Decrypter, Encrypter } from 'age-encryption'
-import { Base8, addPoint, inCurve, mulPointEscalar, packPoint as zkPack, subOrder } from '@zk-kit/baby-jubjub'
-import { packSignature as zkPackSignature, verifySignature } from '@zk-kit/eddsa-poseidon'
+import { createCipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify as nodeVerify } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { after, test } from 'node:test'
+import { ml_kem1024_p384 } from '@noble/post-quantum/hybrid.js'
+import { ml_dsa87 } from '@noble/post-quantum/ml-dsa.js'
+import { slh_dsa_sha2_256f } from '@noble/post-quantum/slh-dsa.js'
+import { base58, hex } from '@scure/base'
 import { poseidon2 } from 'poseidon-lite/poseidon2'
-import { poseidon5 } from 'poseidon-lite/poseidon5'
 import {
   BN254_R,
-  PAY_CHAINS,
-  SEED_LENGTH,
+  SLOT_LENGTH,
   TEXT,
   WORD_COUNT,
-  addressOf,
-  bytesMessage,
-  evmAddressOf,
+  accessKey,
+  accessKeyFrom,
+  check,
+  checkMain,
+  checkSmall,
   exportWords,
-  fieldHash,
+  fingerprintOf,
   hkdf,
   importWords,
-  accessKey,
-  newAccessKey,
-  openingHalf,
-  isEvmAddress,
+  lock,
+  lockWith,
   mainKey,
-  nameHashOf,
+  newAccessKeyId,
+  newKey,
   newSeed,
-  packPoint,
-  packSignature,
-  payAddresses,
-  payKey,
-  pointOf,
-  profileScalarOf,
-  signBytes,
-  scopeOf,
-  seedNumber,
-  serviceKey,
-  signWithScalar,
-  stampNumberOf,
-  unpackPoint,
-  unpackSignature,
-  checkBytes,
-  checkWithPublicKey,
-  type Point,
+  open,
+  openWith,
+  profileId,
+  profileIdBytes,
+  proofNumber,
+  proofSecret,
+  sign,
+  signMain,
+  signSmall,
+  textHash,
+  verifierNumber,
 } from '../src/index.ts'
+import { aesOpen, keySchedule } from './hpke.ts'
 
 const vectors = JSON.parse(readFileSync(new URL('./vectors.json', import.meta.url), 'utf8'))
 const seed = hex.decode(vectors.seed)
 const otherSeed = new Uint8Array(32).fill(7)
-const [seller, buyer, profilesFolder] = vectors.mainKeys
-const [verifierA, verifierB] = vectors.verifiers
-const S = BigInt(vectors.seedNumber)
+const message = hex.decode(vectors.message)
+const [tutor, student, profilesFolder] = vectors.profiles
+
 const utf8 = (text: string) => new TextEncoder().encode(text)
-// HKDF-SHA256 from a second implementation: empty salt, 32 bytes.
-const mix = (ikm: Uint8Array, info: string) => nobleHkdf(sha256, ikm, undefined, utf8(info), 32)
-// keccak256 of the text, shifted right one byte, from a second implementation.
-const field = (text: string) => BigInt('0x' + hex.encode(keccak_256(utf8(text)))) >> 8n
-// Baby Jubjub from a second implementation: zk-kit's, which circomlib's circuits match. keys/ itself
-// runs on @noble/curves' twisted Edwards curves.
-const times = (scalar: bigint) => {
-  const [x, y] = mulPointEscalar(Base8, scalar)
-  return { x, y }
+const sha256 = (...parts: Uint8Array[]) => new Uint8Array(parts.reduce((h, p) => h.update(p), createHash('sha256')).digest())
+const sha512 = (bytes: Uint8Array) => new Uint8Array(createHash('sha512').update(bytes).digest())
+const number = (bytes: Uint8Array) => BigInt('0x' + hex.encode(bytes))
+const join = (...parts: Uint8Array[]) => Uint8Array.from(parts.flatMap((p) => [...p]))
+// HKDF-SHA512 from a second implementation, Node's: an empty salt, the text as info.
+const derive = (secret: Uint8Array, text: string, length: number) => new Uint8Array(hkdfSync('sha512', secret, new Uint8Array(0), utf8(text), length))
+// A text's hash: the first 24 bytes of its SHA-256.
+const hashOf = (text: string) => sha256(utf8(text)).subarray(0, 24)
+
+// P-384's order, from FIPS 186-5 by way of SP 800-186, 3.2.1.4.
+const P384_ORDER = 0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973n
+// 56 bytes to a P-384 key, FIPS 186-5 A.2.1, and its public point by Node's own curve.
+function p384(bytes: Uint8Array): { key: Uint8Array; publicKey: Uint8Array } {
+  const key = hex.decode(((number(bytes) % (P384_ORDER - 1n)) + 1n).toString(16).padStart(96, '0'))
+  const ecdh = createECDH('secp384r1')
+  ecdh.setPrivateKey(key)
+  return { key, publicKey: new Uint8Array(ecdh.getPublicKey()) }
 }
-// A point packed by hand: y in 32 little-endian bytes, the top bit set when x is above (p - 1) / 2.
-const pack = (x: bigint, y: bigint) => {
-  const out = new Uint8Array(32)
-  for (let i = 0, v = y; i < 32; i++, v >>= 8n) out[i] = Number(v & 0xffn)
-  if (x > (BN254_R - 1n) / 2n) out[31] |= 0x80
-  return base58.encode(out)
+// ECDSA on P-384 with SHA-384, checked by Node's own: the point wrapped as the key Node reads.
+function ecdsaChecks(point: Uint8Array, bytes: Uint8Array, signature: Uint8Array, encoding: 'der' | 'ieee-p1363'): boolean {
+  const key = createPublicKey({ key: Buffer.concat([hex.decode('3076301006072a8648ce3d020106052b81040022036200'), point]), format: 'der', type: 'spki' })
+  return nodeVerify('sha384', bytes, { key, dsaEncoding: encoding }, signature)
 }
-const big = (p: string[]): Point => [BigInt(p[0]), BigInt(p[1])]
-/** Bytes read as a big-endian number, by hand. */
-const bigEndian = (bytes: Uint8Array) => BigInt('0x' + hex.encode(bytes))
+// RFC 10073's message representative for an empty context.
+const representative = (bytes: Uint8Array) => join(utf8('CompositeAlgorithmSignatures2025'), utf8('COMPSIG-MLDSA87-ECDSA-P384-SHA512'), Uint8Array.of(0), sha512(bytes))
+const LABEL = utf8('COMPSIG-MLDSA87-ECDSA-P384-SHA512')
 
-// The three texts
-
-test('the texts are exactly the standard, three and no more', () => {
-  assert.deepEqual(Object.keys(TEXT), ['profile', 'verifier', 'pay'])
-  assert.equal(TEXT.profile('tutoring/seller'), 'forest/profile/tutoring/seller')
-  assert.equal(TEXT.profile(''), 'forest/profile/', 'the empty label: the Profiles folder')
-  assert.equal(TEXT.verifier('verifier-a.example'), 'forest/verifier/verifier-a.example')
-  assert.equal(TEXT.pay('solana', 'tutoring/seller'), 'forest/pay/solana/tutoring/seller')
-  assert.equal(TEXT.pay('evm', 'tutoring/seller'), 'forest/pay/evm/tutoring/seller')
-  for (const p of vectors.mainKeys) assert.equal(TEXT.profile(p.label), p.text)
-  for (const p of vectors.payKeys) assert.equal(TEXT.pay(p.chain, p.label), p.text)
-  for (const v of vectors.verifiers) assert.equal(TEXT.verifier(v.name), v.text)
-})
-
-test('HKDF agrees with an independent implementation', async () => {
-  for (const info of [TEXT.profile('tutoring/seller'), TEXT.profile(''), TEXT.pay('solana', 'tutoring/seller'), TEXT.pay('evm', 'tutoring/seller')]) {
-    assert.equal(hex.encode(await hkdf(seed, info)), hex.encode(mix(seed, info)), info)
-  }
-})
-
-// The seed
-
-test('the seed is 24 words, pinned, and comes back', () => {
-  const words = exportWords(seed)
-  assert.equal(WORD_COUNT, 24)
-  assert.equal(words.split(' ').length, 24)
-  assert.equal(words, vectors.words)
-  assert.equal(hex.encode(importWords(words)), vectors.seed)
-})
-
-test('spacing and case are forgiven; a wrong or missing word is not', () => {
-  const words: string = vectors.words
-  const messy = '  ' + words.toUpperCase().replaceAll(' ', '\n   ') + '\n'
-  assert.equal(hex.encode(importWords(messy)), vectors.seed)
-  const wrongWord = words.split(' ')
-  wrongWord[23] = 'abandon'
-  assert.throws(() => importWords(wrongWord.join(' ')), /not seed words/)
-  assert.throws(() => importWords(words.split(' ').slice(0, 23).join(' ')), /expected 24 words, got 23/)
-  assert.throws(() => exportWords(new Uint8Array(16)), /seed must be 32 bytes/)
-})
-
-test('a new seed is 32 fresh random bytes, and makes 24 words', () => {
-  const one = newSeed()
-  const two = newSeed()
-  assert.equal(one.length, SEED_LENGTH)
-  assert.notEqual(hex.encode(one), hex.encode(two))
-  assert.equal(hex.encode(importWords(exportWords(one))), hex.encode(one))
-})
-
-// The seed's number
-
-test("the seed's number is its 32 bytes read big-endian, mod BN254's order, and nothing else", () => {
-  assert.equal(bigEndian(seed) % BN254_R, S)
-  assert.equal(seedNumber(seed), S)
-  assert.notEqual(seedNumber(otherSeed), S)
-  const high = new Uint8Array(32).fill(0xff)
-  assert.equal(seedNumber(high), (2n ** 256n - 1n) % BN254_R, 'a seed above the order is reduced')
-  assert.ok(seedNumber(high) < BN254_R)
-  assert.throws(() => seedNumber(seed.subarray(1)), /seed must be 32 bytes/)
-})
-
-// Main keys
-
-test('each label gives the pinned main key, and gives it again', async () => {
-  for (const expected of vectors.mainKeys) {
-    for (let round = 0; round < 2; round++) {
-      const key = await mainKey(seed, expected.label)
-      assert.equal(key.label, expected.label)
-      assert.equal(key.scope.toString(), expected.scope)
-      assert.equal(key.scalar.toString(), expected.scalar)
-      assert.deepEqual(key.publicKey, big(expected.publicKey))
-      assert.equal(key.address, expected.address)
-      assert.equal(hex.encode(key.secret), expected.secret)
-    }
-  }
-})
-
-test('the main key, recomputed without the library: keccak of its text, Poseidon with the seed, the low 250 bits, Baby Jubjub, the packing; its opening secret HKDF of the seed with the same text', () => {
-  for (const expected of vectors.mainKeys) {
-    const scope = field('forest/profile/' + expected.label)
-    assert.equal(scope.toString(), expected.scope)
-    assert.equal(scopeOf(expected.label), scope)
-    const raw = poseidon2([S, scope])
-    assert.equal(raw.toString(), expected.raw)
-    const scalar = raw % 2n ** 250n
-    assert.equal(scalar.toString(), expected.scalar)
-    assert.ok(scalar < subOrder && 2n ** 250n < subOrder, 'a 250-bit number is a scalar already')
-    const point = times(scalar)
-    assert.deepEqual([point.x, point.y], big(expected.publicKey))
-    assert.equal(pack(point.x, point.y), expected.address)
-    assert.equal(hex.encode(mix(seed, 'forest/profile/' + expected.label)), expected.secret)
-  }
-  assert.equal(profileScalarOf(S, seller.label).toString(), seller.scalar)
-})
-
-test("the empty label gives the Profiles folder's key, a main key like any other, and no other label gives it", async () => {
-  assert.equal(profilesFolder.label, '')
-  const key = await mainKey(seed, '')
-  assert.equal(key.address, profilesFolder.address)
-  for (const p of [seller, buyer]) assert.ok(p.address !== profilesFolder.address && p.secret !== profilesFolder.secret && p.opening.openKey !== profilesFolder.opening.openKey, p.label)
-  assert.notEqual((await mainKey(otherSeed, '')).address, profilesFolder.address)
-})
-
-test('the label is used exactly: another case, another space, another profile', async () => {
-  const addresses = new Set<string>()
-  for (const label of ['tutoring/seller', 'Tutoring/Seller', 'tutoring/seller ', 'tutoring/buyer', 'ünïcødé/ラベル', '']) {
-    addresses.add((await mainKey(seed, label)).address)
-  }
-  assert.equal(addresses.size, 6)
-})
-
-test('keys of one seed have nothing to do with keys of another seed', async () => {
-  assert.notEqual((await mainKey(seed, 'tutoring/seller')).address, (await mainKey(otherSeed, 'tutoring/seller')).address)
-  for (const chain of PAY_CHAINS) assert.notEqual((await payKey(seed, 'tutoring/seller', chain)).address, (await payKey(otherSeed, 'tutoring/seller', chain)).address)
-  assert.notEqual(stampNumberOf(seedNumber(seed), verifierA.name), stampNumberOf(seedNumber(otherSeed), verifierA.name))
-})
-
-test('a main key needs a 32-byte seed and a label that is text', async () => {
-  await assert.rejects(mainKey(seed.subarray(0, 16), 'tutoring/seller'), /seed must be 32 bytes/)
-  await assert.rejects(mainKey(seed, 'tutoring/\ud800seller'), /label must be text/)
-  await assert.rejects(mainKey(seed, 7 as unknown as string), /label must be text/)
-  assert.throws(() => profileScalarOf(BN254_R, 'tutoring/seller'), /field element/)
-  assert.throws(() => profileScalarOf(-1n, 'tutoring/seller'), /field element/)
-})
-
-test('an address names its key and nothing else, in one spelling', () => {
-  for (const p of vectors.mainKeys) {
-    assert.deepEqual(pointOf(p.address), big(p.publicKey))
-    assert.equal(addressOf(pointOf(p.address)), p.address)
-  }
-  const bytes = base58.decode(seller.address)
-  const flipped = bytes.slice()
-  flipped[31] ^= 0x80 // the other x for the same y: the negated point, its own key, not this one
-  const negated = pointOf(base58.encode(flipped))
-  assert.deepEqual(negated, [BN254_R - BigInt(seller.publicKey[0]), BigInt(seller.publicKey[1])])
-  const yIsP = new Uint8Array(32)
-  for (let i = 0, v = BN254_R; i < 32; i++, v >>= 8n) yIsP[i] = Number(v & 0xffn) // y = p, the spelling of y = 0 past the field
-  const bad: [string, string][] = [
-    ['not base58', 'O0Il'],
-    ['31 bytes', base58.encode(bytes.subarray(1))],
-    ['33 bytes', base58.encode(new Uint8Array([...bytes, 0]))],
-    ['y past the field', base58.encode(yIsP)],
-    ['no point there', base58.encode(new Uint8Array(32).fill(0x11))],
-    ['the identity', base58.encode(new Uint8Array([1, ...new Uint8Array(31)]))],
-  ]
-  for (const [what, address] of bad) assert.throws(() => pointOf(address), Error, what)
-  // A point of order 2, (0, -1), is on the curve but in no key's subgroup.
-  const order2 = new Uint8Array(32)
-  for (let i = 0, v = BN254_R - 1n; i < 32; i++, v >>= 8n) order2[i] = Number(v & 0xffn)
-  assert.throws(() => pointOf(base58.encode(order2)), /subgroup/)
-  assert.throws(() => addressOf([0n, BN254_R - 1n]), /subgroup/)
-})
-
-// Signatures
-
-test('the main key signs: the pinned signature, again the same, and it holds', () => {
-  const v = vectors.signature
-  const scalar = BigInt(seller.scalar)
-  const message = BigInt(v.message)
-  assert.equal(message, field(v.messageText))
-  const sig = signWithScalar(scalar, message)
-  assert.deepEqual(sig, { R8: big(v.R8), S: BigInt(v.S) })
-  assert.deepEqual(signWithScalar(scalar, message), sig, 'deterministic')
-  assert.equal(checkWithPublicKey(big(seller.publicKey), message, sig), true)
-  assert.equal(checkWithPublicKey(seller.address, message, sig), true, 'from its address')
-  assert.equal(verifySignature(message, sig, big(seller.publicKey)), true, "zk-kit's own check")
-})
-
-test('the signature, checked without the library: S·Base8 = R8 + 8·Poseidon(R8, A, message)·A', () => {
-  const v = vectors.signature
-  const A = big(seller.publicKey)
-  const R8 = big(v.R8)
-  const hm = poseidon5([R8[0], R8[1], A[0], A[1], BigInt(v.message)])
-  const left = mulPointEscalar(Base8, BigInt(v.S))
-  const right = addPoint(R8, mulPointEscalar(A, 8n * hm))
-  assert.deepEqual(left, right)
-  assert.ok(BigInt(v.S) < subOrder)
-})
-
-test('the nonce, byte by byte: SHA-512 of the scalar and the message, each 32 bytes little-endian, and nothing else; read little-endian, mod l', () => {
-  const v = vectors.signature
-  const le32 = (n: bigint) => Buffer.from(n.toString(16).padStart(64, '0'), 'hex').reverse()
-  const input = Buffer.concat([le32(BigInt(seller.scalar)), le32(BigInt(v.message))])
-  assert.equal(input.length, 64, 'no text, no length')
-  const digest = createHash('sha512').update(input).digest()
-  const r = BigInt('0x' + Buffer.from(digest).reverse().toString('hex')) % subOrder
-  assert.deepEqual(mulPointEscalar(Base8, r), big(v.R8))
-})
-
-test('fieldHash: keccak256 of the text and each part joined with nothing between, text as UTF-8 and bytes as they are, read big-endian, shifted right 8 bits', () => {
-  assert.equal(fieldHash(seller.text), field(seller.text))
-  assert.equal(fieldHash('forest/profile/', 'tutoring/', 'seller'), BigInt(seller.scope), 'parts are joined, not hashed one by one')
-  const bytes = Uint8Array.of(0, 0xff, 7)
-  const byHand = BigInt('0x' + hex.encode(keccak_256(new Uint8Array([...utf8('ns/é'), ...bytes])))) >> 8n
-  assert.equal(fieldHash('ns/', 'é', bytes), byHand)
-})
-
-test("a signature in 64 bytes: R8 packed, then S, as zk-kit packs it; and back, strictly", () => {
-  const v = vectors.signature
-  const sig = { R8: big(v.R8), S: BigInt(v.S) }
-  const bytes = packSignature(sig)
-  assert.deepEqual(Buffer.from(bytes), Buffer.from(zkPackSignature(sig)))
-  assert.deepEqual(unpackSignature(bytes), sig)
-  const sPlusL = bytes.slice()
-  for (let i = 0, v2 = sig.S + subOrder; i < 32; i++, v2 >>= 8n) sPlusL[32 + i] = Number(v2 & 0xffn)
-  assert.equal(unpackSignature(sPlusL), null, 'S plus l')
-  const noPoint = bytes.slice()
-  noPoint.fill(0x11, 0, 32)
-  assert.equal(unpackSignature(noPoint), null, 'R8 not on the curve')
-  assert.equal(unpackSignature(bytes.subarray(1)), null, '63 bytes')
-  // A point packs as zk-kit packs it, and unpacks to itself.
-  for (const p of vectors.mainKeys) {
-    const point = big(p.publicKey)
-    const packed = packPoint(point)
-    let n = 0n
-    for (let i = 31; i >= 0; i--) n = (n << 8n) | BigInt(packed[i]!)
-    assert.equal(n, zkPack(point))
-    assert.deepEqual(unpackPoint(packed), point)
-    assert.ok(inCurve(point))
-  }
-})
-
-test('a signature holds for its message and key only', () => {
-  const scalar = BigInt(seller.scalar)
-  const message = 12345n
-  const sig = signWithScalar(scalar, message)
-  assert.equal(checkWithPublicKey(seller.address, message + 1n, sig), false, 'another message')
-  assert.equal(checkWithPublicKey(buyer.address, message, sig), false, 'another key')
-  assert.equal(checkWithPublicKey(seller.address, message, { ...sig, S: sig.S + 1n }), false, 'S changed')
-  assert.equal(checkWithPublicKey(seller.address, message, { ...sig, S: sig.S + subOrder }), false, 'S plus l')
-  assert.equal(checkWithPublicKey(seller.address, message, { ...sig, R8: [sig.R8[0], sig.R8[1] + 1n] }), false, 'R8 off the curve')
-  assert.equal(checkWithPublicKey('not an address', message, sig), false, 'no key')
-  assert.equal(checkWithPublicKey(seller.address, BN254_R, sig), false, 'a message past the field')
-  assert.notDeepEqual(signWithScalar(scalar, message + 1n).R8, sig.R8, 'another message, another nonce')
-  assert.throws(() => signWithScalar(0n, message), /scalar/)
-  assert.throws(() => signWithScalar(subOrder, message), /scalar/)
-  assert.throws(() => signWithScalar(scalar, BN254_R), /field element/)
-})
-
-// Encryption keys
-
-test("each profile gives its main key's pinned opening half: its opening secret, as it is, never the main key's scalar", async () => {
-  for (const expected of vectors.mainKeys) {
-    const key = await mainKey(seed, expected.label)
-    assert.deepEqual(await openingHalf(key.secret), expected.opening)
-  }
-})
-
-test("an opening half, recomputed without the library: the 32 bytes as they are, ML-KEM-768 with X25519, age's bech32", () => {
-  const secret = mix(seed, 'forest/profile/tutoring/seller')
-  assert.equal(hex.encode(secret), seller.secret)
-  assert.equal(bech32.encodeFromBytes('AGE-SECRET-KEY-PQ-', secret).toUpperCase(), seller.opening.identity)
-  // The public encryption key is the hybrid public key the 32 bytes expand to, in bech32 under
-  // age1pq, with no length limit: it is about 1,960 characters.
-  const publicKey = MLKEM768X25519.getPublicKey(secret)
-  assert.equal(bech32.encode('age1pq', bech32.toWords(publicKey), false), seller.opening.openKey)
-  assert.match(seller.opening.identity, /^AGE-SECRET-KEY-PQ-1[0-9A-Z]+$/)
-  assert.match(seller.opening.openKey, /^age1pq1[0-9a-z]+$/)
-})
-
-test('age locks to the open key, and only that key opens it', async () => {
-  const encrypter = new Encrypter()
-  encrypter.addRecipient(seller.opening.openKey)
-  const encrypted = await encrypter.encrypt('only for the seller profile')
-  const opener = new Decrypter()
-  opener.addIdentity(seller.opening.identity)
-  assert.equal(await opener.decrypt(encrypted, 'text'), 'only for the seller profile')
-  const other = new Decrypter()
-  other.addIdentity(buyer.opening.identity)
-  await assert.rejects(other.decrypt(encrypted, 'text'))
-})
-
-test('an opening half needs a 32-byte secret', async () => {
-  await assert.rejects(openingHalf(new Uint8Array(64)), /secret must be 32 bytes/)
-})
-
-// Service keys and access keys: random bytes, from no seed
-
-/** A signing key by hand: the lowest 250 bits of the bytes read big-endian, times Base8 by zk-kit, packed by hand. */
-const signingByHand = (bytes: Uint8Array) => {
-  const scalar = bigEndian(bytes) % 2n ** 250n
-  const point = times(scalar)
-  return { scalar: scalar.toString(), publicKey: [point.x.toString(), point.y.toString()], address: pack(point.x, point.y) }
-}
-/** An encryption key by hand: the 32 bytes as age's identity, and the hybrid public key they expand to. */
-const openingByHand = (bytes: Uint8Array) => ({
-  identity: bech32.encodeFromBytes('AGE-SECRET-KEY-PQ-', bytes).toUpperCase(),
-  openKey: bech32.encode('age1pq', bech32.toWords(MLKEM768X25519.getPublicKey(bytes)), false),
-})
-
-test("a service key's scalar is the lowest 250 bits of its 32 bytes: the pinned key from 32 bytes of 0x2a, recomputed without the library", () => {
-  const v = vectors.serviceKey
-  const key = serviceKey(hex.decode(v.secret))
-  assert.deepEqual({ scalar: key.scalar.toString(), publicKey: [key.publicKey[0].toString(), key.publicKey[1].toString()], address: key.address }, { scalar: v.scalar, publicKey: v.publicKey, address: v.address })
-  assert.deepEqual(signingByHand(hex.decode(v.secret)), { scalar: v.scalar, publicKey: v.publicKey, address: v.address })
-  // It signs as a main key does, and zk-kit's own check takes the signature.
-  assert.equal(verifySignature(777n, signWithScalar(key.scalar, 777n), key.publicKey), true)
-  assert.throws(() => serviceKey(new Uint8Array(31)), /32 bytes/)
-  assert.throws(() => serviceKey(new Uint8Array(32)), /scalar/, 'bytes whose lowest 250 bits are 0 are no key')
-})
-
-test('an access key is its 64 bytes: the first 32 sign, the last 32 open, each recomputed without the library', async () => {
-  const v = vectors.accessKey
-  const bytes = hex.decode(v.secret)
-  const key = await accessKey(bytes)
-  assert.deepEqual([key.scalar.toString(), key.address, key.identity, key.openKey], [v.scalar, v.address, v.opening.identity, v.opening.openKey])
-  assert.deepEqual(signingByHand(bytes.subarray(0, 32)), { scalar: v.scalar, publicKey: v.publicKey, address: v.address })
-  assert.deepEqual(openingByHand(bytes.subarray(32)), v.opening)
-  assert.equal(verifySignature(777n, signWithScalar(key.scalar, 777n), key.publicKey), true, "zk-kit's own check")
-  await assert.rejects(accessKey(new Uint8Array(32)), /64 bytes/)
-})
-
-test('a new access key is fresh random bytes, from no seed; its halves are its own, and both open and sign', async () => {
-  const one = await newAccessKey()
-  const two = await newAccessKey()
-  assert.equal(one.secret.length, 64)
-  assert.notEqual(one.address, two.address)
-  assert.deepEqual(await accessKey(one.secret), one, 'its 64 bytes give it back whole')
-  // Nothing of one key comes from the other: change one, and only it changes.
-  const signing = Uint8Array.from(one.secret)
-  signing[0]! ^= 1
-  const changed = await accessKey(signing)
-  assert.deepEqual([changed.address !== one.address, changed.openKey === one.openKey], [true, true])
-  const encrypter = new Encrypter()
-  encrypter.addRecipient(one.openKey)
-  const opener = new Decrypter()
-  opener.addIdentity(one.identity)
-  assert.equal(await opener.decrypt(await encrypter.encrypt('for the key'), 'text'), 'for the key')
-  assert.equal(checkWithPublicKey(one.address, 5n, signWithScalar(one.scalar, 5n)), true)
-})
-
-// Pay keys
-
-/** EIP-55 by hand: a hex letter is upper case where keccak256 of the lower-case hex has a digit of 8 or more. */
-const eip55 = (lower: string) => {
-  const hash = hex.encode(keccak_256(utf8(lower)))
-  return '0x' + [...lower].map((c, i) => (parseInt(hash[i]!, 16) >= 8 ? c.toUpperCase() : c)).join('')
-}
-/** An EVM address by hand: node:crypto's secp256k1, keccak256 of the uncompressed key without its 04, the last 20 bytes. */
-const evmByHand = (privateKey: Uint8Array) => {
-  const ecdh = createECDH('secp256k1')
-  ecdh.setPrivateKey(privateKey)
-  const publicKey = ecdh.getPublicKey()
-  return { publicKey: hex.encode(publicKey), address: eip55(hex.encode(keccak_256(publicKey.subarray(1)).subarray(12))) }
+// An access key's parts, recomputed from the main key's secret and its id.
+function accessParts(mainSecret: Uint8Array, id: string) {
+  const secret = derive(mainSecret, `access/${id}`, 32)
+  const signBytes = derive(secret, 'sign', 88)
+  const mlDsa = ml_dsa87.keygen(signBytes.subarray(0, 32))
+  const ecdsa = p384(signBytes.subarray(32))
+  const small = p384(derive(secret, 'small', 56))
+  const encryptionSeed = derive(secret, 'encrypt', 32)
+  return { secret, mlDsa, ecdsa, small, encryptionSeed, signing: join(mlDsa.publicKey, ecdsa.publicKey), encryption: ml_kem1024_p384.keygen(encryptionSeed).publicKey }
 }
 
-test('each label gives the pinned pay key on each chain, recomputed without the library: HKDF, then ed25519 and base58, or secp256k1, keccak and EIP-55', async () => {
-  assert.deepEqual(PAY_CHAINS, ['solana', 'evm'])
-  assert.deepEqual(vectors.payKeys.map((p: { label: string; chain: string }) => `${p.label} ${p.chain}`).sort(), ['tutoring/buyer evm', 'tutoring/buyer solana', 'tutoring/seller evm', 'tutoring/seller solana'])
-  for (const expected of vectors.payKeys) {
-    const key = await payKey(seed, expected.label, expected.chain)
-    assert.deepEqual([key.label, key.chain, hex.encode(key.privateKey), key.address], [expected.label, expected.chain, expected.privateKey, expected.address])
-    const privateKey = mix(seed, `forest/pay/${expected.chain}/${expected.label}`)
-    assert.equal(hex.encode(privateKey), expected.privateKey)
-    if (expected.chain === 'solana') {
-      assert.equal(base58.encode(ed25519.getPublicKey(privateKey)), expected.address)
-    } else {
-      assert.deepEqual(evmByHand(privateKey), { publicKey: expected.publicKey, address: expected.address })
-      assert.equal(hex.encode(key.publicKey), expected.publicKey)
-      assert.equal(isEvmAddress(key.address), true)
-    }
-  }
-  assert.deepEqual(await payAddresses(seed, seller.label), Object.fromEntries(vectors.payKeys.filter((p: { label: string }) => p.label === seller.label).map((p: { chain: string; address: string }) => [p.chain, p.address])))
-  const addresses = vectors.payKeys.map((p: { address: string }) => p.address)
-  assert.equal(new Set(addresses).size, 4)
-  for (const p of vectors.payKeys) assert.ok(vectors.mainKeys.every((m: { address: string }) => m.address !== p.address))
-  await assert.rejects(payKey(seed, 'tutoring/\ud800seller', 'solana'), /label must be text/)
-  await assert.rejects(payKey(seed, 'tutoring/seller', 'bitcoin' as 'evm'), /pay chain/)
+test('the seed is 32 random bytes, and 24 words spell it', () => {
+  assert.equal(newSeed().length, 32)
+  assert.notDeepEqual(newSeed(), newSeed())
+  assert.equal(exportWords(seed), vectors.words)
+  assert.equal(vectors.words.split(' ').length, WORD_COUNT)
+  assert.deepEqual(importWords(vectors.words), seed)
+  assert.deepEqual(importWords(`  ${vectors.words.toUpperCase().replaceAll(' ', '\n')} `), seed, 'case and spacing are forgiven')
+  const words = vectors.words.split(' ')
+  assert.throws(() => importWords(words.slice(1).join(' ')), /expected 24 words/)
+  assert.throws(() => importWords([...words.slice(0, 23), 'abandon'].join(' ')), /not seed words/)
+  assert.throws(() => exportWords(seed.subarray(1)), /seed must be 32 bytes/)
 })
 
-test("an EVM address: key 1's is the well-known one, and EIP-55's checksum is its one written form", () => {
-  const one = new Uint8Array(32)
-  one[31] = 1
-  assert.equal(evmByHand(one).address, '0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf')
-  assert.equal(evmAddressOf(Buffer.from(evmByHand(one).publicKey, 'hex')), '0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf')
-  // EIP-55's own examples: all upper case, all lower case, and mixed, each its checksum form.
-  const examples = [
-    '0x52908400098527886E0F7030069857D2E4169EE7',
-    '0x8617E340B3D01FA5F11F306F4090FD50E238070D',
-    '0xde709f2102306220921060314715629080e2fb77',
-    '0x27b1fdb04752bbc536007a920d24acb045561c26',
-    '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed',
-    '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359',
-    '0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB',
-    '0xD1220A0cf47c7B9Be7A2E6BA89F429762e7b9aDb',
-  ]
-  for (const address of examples) {
-    assert.equal(eip55(address.slice(2).toLowerCase()), address, address)
-    assert.equal(isEvmAddress(address), true, address)
-  }
-  // Any other spelling is refused: all lower or all upper case where the checksum mixes, one letter changed in case, or no 0x.
-  const mixed = examples[4]!
-  for (const other of [mixed.toLowerCase(), '0x' + mixed.slice(2).toUpperCase(), mixed.replace('a', 'A'), mixed.slice(2), mixed + '0', mixed.slice(0, -1), '0X' + mixed.slice(2), 7]) {
-    assert.equal(isEvmAddress(other), false, String(other))
+test('HKDF-SHA512 with an empty salt, the text as info', async () => {
+  for (const [text, length] of [['forest/proof', 31], ['forest/main/tutoring/tutor', 32], ['main', 96], ['', 255]] as const) {
+    assert.deepEqual(await hkdf(seed, text, length), derive(seed, text, length))
   }
 })
 
-// Stamp numbers
+test('the proof secret: HKDF of the seed with forest/proof, 31 bytes', async () => {
+  const secret = await proofSecret(seed)
+  assert.equal(hex.encode(secret), vectors.proofSecret)
+  assert.deepEqual(secret, derive(seed, 'forest/proof', 31))
+  assert.ok(number(secret) < BN254_R, 'a number a proof takes as it is')
+  assert.notDeepEqual(await proofSecret(otherSeed), secret)
+  await assert.rejects(proofSecret(seed.subarray(1)), /seed must be 32 bytes/)
+})
 
-test('each verifier gives the pinned name hash and stamp number, and gives them again', () => {
-  for (const expected of vectors.verifiers) {
-    for (let round = 0; round < 2; round++) {
-      assert.equal(nameHashOf(expected.name).toString(), expected.nameHash)
-      assert.equal(stampNumberOf(seedNumber(seed), expected.name).toString(), expected.stampNumber)
-    }
+test("a text's hash: the first 24 bytes of the SHA-256 of its UTF-8 bytes", () => {
+  for (const p of vectors.profiles) {
+    assert.equal(p.text, `forest/profile/${p.label}`)
+    assert.equal(TEXT.profile(p.label), p.text)
+    assert.equal(hex.encode(textHash(p.text)), p.textHash)
+    assert.deepEqual(textHash(p.text), hashOf(p.text))
   }
+  assert.deepEqual(textHash('forest/profile/ñ'), sha256(Uint8Array.of(...utf8('forest/profile/'), 0xc3, 0xb1)).subarray(0, 24), 'UTF-8')
+  assert.throws(() => textHash('forest/profile/\ud800'), /must be text/, 'a lone surrogate has no UTF-8 spelling')
 })
 
-test('the name hash and the stamp number, recomputed without the library: keccak of its text, Poseidon with the seed', () => {
-  for (const expected of vectors.verifiers) {
-    const nameHash = field('forest/verifier/' + expected.name)
-    assert.equal(nameHash.toString(), expected.nameHash)
-    assert.equal(poseidon2([S, nameHash]).toString(), expected.stampNumber)
-    assert.equal(stampNumberOf(S, expected.name), poseidon2([S, nameHash]))
+test('a profile id: SHA-256 of the proof secret and the text hash, in base58', async () => {
+  const secret = derive(seed, 'forest/proof', 31)
+  for (const p of vectors.profiles) {
+    const bytes = sha256(secret, hashOf(`forest/profile/${p.label}`))
+    assert.equal(secret.length + hashOf(p.text).length, 55, 'one SHA-256 block')
+    assert.equal(await profileId(seed, p.label), p.id)
+    assert.equal(base58.encode(bytes), p.id)
+    assert.deepEqual(profileIdBytes(p.id), bytes)
   }
+  assert.equal(new Set(vectors.profiles.map((p: { id: string }) => p.id)).size, 3, 'one per label')
+  assert.notEqual(await profileId(otherSeed, tutor.label), tutor.id, 'and per seed')
+  assert.notEqual(await profileId(seed, 'Tutoring/Tutor'), tutor.id, 'a label is used exactly as given')
+  assert.equal(profilesFolder.label, '', "the empty label is the Profiles folder's")
+  assert.throws(() => profileIdBytes(tutor.id.slice(1)), /32 bytes in base58/)
+  assert.throws(() => profileIdBytes(tutor.id + '0'), 'base58 has no 0')
+  await assert.rejects(profileId(seed, 'tutoring/\udfff'), /must be text/)
 })
 
-test('two verifiers, two unrelated stamp numbers; and none of it is a key', () => {
-  assert.notEqual(verifierA.stampNumber, verifierB.stampNumber)
-  const all = [verifierA.stampNumber, verifierB.stampNumber, ...vectors.mainKeys.flatMap((p: { raw: string; scalar: string }) => [p.raw, p.scalar]), vectors.seedNumber]
-  assert.equal(new Set(all).size, all.length)
-})
-
-test("the name is used exactly, and must be text; the seed's number is a field element", () => {
-  const names = new Set<string>()
-  for (const name of ['verifier-a.example', 'Verifier-A.example', 'verifier-a.example ', '']) {
-    names.add(stampNumberOf(S, name).toString())
+test('a proof number and a number at a verifier: Poseidon of the proof secret and the text hash', async () => {
+  const secret = number(derive(seed, 'forest/proof', 31))
+  for (const p of vectors.profiles) {
+    assert.equal((await proofNumber(seed, p.label)).toString(), p.proofNumber)
+    assert.equal(poseidon2([secret, number(hashOf(p.text))]).toString(), p.proofNumber)
   }
-  assert.equal(names.size, 4)
-  for (const name of ['verifier-\ud800a.example', 7, undefined]) {
-    assert.throws(() => stampNumberOf(S, name as string), /verifier name must be text/, String(name))
+  for (const v of vectors.verifiers) {
+    assert.equal(v.text, `forest/verifier/${v.name}`)
+    assert.equal(hex.encode(hashOf(v.text)), v.textHash)
+    assert.equal((await verifierNumber(seed, v.name)).toString(), v.number)
+    assert.equal(poseidon2([secret, number(hashOf(v.text))]).toString(), v.number)
+    assert.ok(BigInt(v.number) < BN254_R)
   }
-  assert.throws(() => stampNumberOf(-1n, verifierA.name), /field element/)
-  assert.throws(() => stampNumberOf(BN254_R, verifierA.name), /field element/)
+  const all = [...vectors.profiles.map((p: { proofNumber: string }) => p.proofNumber), ...vectors.verifiers.map((v: { number: string }) => v.number)]
+  assert.equal(new Set(all).size, all.length, 'each its own')
+  assert.notEqual((await verifierNumber(otherSeed, vectors.verifiers[0].name)).toString(), vectors.verifiers[0].number)
+  // A profile's label and a verifier's name never give the same text.
+  assert.notEqual(await proofNumber(seed, 'x'), await verifierNumber(seed, 'x'))
 })
 
-// Signing bytes
-
-test('bytes are signed as SHA-256 of them, shifted right one byte', () => {
-  const bytes = new TextEncoder().encode('{"root":"1","time":2}')
-  const digest = BigInt('0x' + createHash('sha256').update(bytes).digest('hex')) >> 8n
-  assert.equal(bytesMessage(bytes), digest)
-  assert.ok(digest < BN254_R)
-  const scalar = BigInt(seller.scalar)
-  const sig = signBytes(scalar, bytes)
-  assert.deepEqual(sig, signWithScalar(scalar, digest))
-  assert.equal(checkBytes(seller.address, bytes, sig), true)
-  assert.equal(verifySignature(digest, sig, big(seller.publicKey)), true, "zk-kit's own check")
-  const other = bytes.slice()
-  other[0]! ^= 1
-  assert.equal(checkBytes(seller.address, other, sig), false)
+test('a main key: SLH-DSA-SHA2-256f from the seed and the label', async () => {
+  for (const p of vectors.profiles) {
+    const secret = derive(seed, `forest/main/${p.label}`, 32)
+    const made = slh_dsa_sha2_256f.keygen(derive(secret, 'main', 96))
+    const main = await mainKey(seed, p.label)
+    assert.equal(hex.encode(main.secret), p.mainSecret)
+    assert.deepEqual(main.secret, secret)
+    assert.equal(hex.encode(main.publicKey), p.mainPublicKey)
+    assert.deepEqual(main.publicKey, made.publicKey)
+    assert.deepEqual(main.secretKey, made.secretKey)
+    assert.equal(main.publicKey.length, 64)
+    assert.equal(hex.encode(main.fingerprint), p.fingerprint)
+    assert.deepEqual(main.fingerprint, sha256(made.publicKey))
+    assert.deepEqual(fingerprintOf(main.publicKey), main.fingerprint)
+  }
+  assert.equal(new Set(vectors.profiles.map((p: { mainPublicKey: string }) => p.mainPublicKey)).size, 3)
+  assert.notDeepEqual((await mainKey(otherSeed, tutor.label)).publicKey, hex.decode(tutor.mainPublicKey))
+  assert.throws(() => fingerprintOf(new Uint8Array(63)), /64 bytes/)
 })
+
+test("a main key's signature: the bytes as they are, no added randomness, 49,856 bytes", async () => {
+  const main = await mainKey(seed, tutor.label)
+  const signature = signMain(main, message)
+  assert.equal(signature.length, 49_856)
+  assert.equal(hex.encode(sha256(signature)), tutor.mainSignatureSha256)
+  assert.deepEqual(signMain(main, message), signature, 'the same bytes, the same signature')
+  // @noble/post-quantum called directly: an empty context is its default.
+  assert.equal(slh_dsa_sha2_256f.verify(signature, message, hex.decode(tutor.mainPublicKey)), true)
+  assert.equal(checkMain(main.publicKey, message, signature), true)
+  assert.equal(checkMain(main.publicKey, utf8('hellp'), signature), false)
+  assert.equal(checkMain(hex.decode(student.mainPublicKey), message, signature), false)
+  const changed = signature.slice()
+  changed[100]! ^= 1
+  assert.equal(checkMain(main.publicKey, message, changed), false)
+  assert.equal(checkMain(main.publicKey, message, signature.subarray(1)), false)
+  assert.equal(checkMain(main.publicKey.subarray(1), message, signature), false)
+})
+
+test('an access key: one secret from the main key and its id, and three keys from it', async () => {
+  const mainSecret = hex.decode(tutor.mainSecret)
+  for (const v of vectors.accessKeys) {
+    const key = await accessKey(mainSecret, v.id)
+    const want = accessParts(mainSecret, v.id)
+    assert.equal(hex.encode(key.secret), v.secret)
+    assert.deepEqual(key.secret, want.secret)
+    assert.equal(key.signing.length, 2689)
+    assert.deepEqual(key.signing, want.signing, "ML-DSA-87's public key, then the P-384 point")
+    assert.equal(hex.encode(sha256(key.signing)), v.signingSha256)
+    assert.equal(key.small.length, 97)
+    assert.equal(hex.encode(key.small), v.small)
+    assert.deepEqual(key.small, want.small.publicKey)
+    assert.equal(key.encryption.length, 1665)
+    assert.deepEqual(key.encryption, want.encryption)
+    assert.equal(hex.encode(sha256(key.encryption)), v.encryptionSha256)
+    assert.notDeepEqual(want.small.key, want.ecdsa.key, 'the small key is its own')
+    // Whoever holds the secret makes the same keys, without the main key.
+    const held = await accessKeyFrom(key.secret)
+    assert.deepEqual([held.signing, held.small, held.encryption], [key.signing, key.small, key.encryption])
+  }
+  assert.notEqual(vectors.accessKeys[0].secret, vectors.accessKeys[1].secret)
+  assert.notEqual((await accessKey(hex.decode(student.mainSecret), vectors.accessKeys[0].id)).secret, vectors.accessKeys[0].secret, 'another profile, another key')
+  assert.match(newAccessKeyId(), /^[0-9a-f]{32}$/)
+  assert.notEqual(newAccessKeyId(), newAccessKeyId())
+  for (const bad of ['000102030405060708090A0B0C0D0E0F', '00', '000102030405060708090a0b0c0d0e0f00', '../02030405060708090a0b0c0d0e0f']) {
+    await assert.rejects(accessKey(mainSecret, bad), /32 lower-case hex characters/)
+  }
+  await assert.rejects(accessKey(mainSecret.subarray(1), vectors.accessKeys[0].id), /32 bytes/)
+  await assert.rejects(accessKeyFrom(new Uint8Array(31)), /32 bytes/)
+})
+
+test('a full signature: Composite ML-DSA with an empty context, both keys required', async () => {
+  const mainSecret = hex.decode(tutor.mainSecret)
+  const [a, b] = await Promise.all(vectors.accessKeys.map((v: { id: string }) => accessKey(mainSecret, v.id)))
+  const v = vectors.accessKeys[0]
+  const want = accessParts(mainSecret, v.id)
+  const signature = sign(a, message)
+  assert.equal(signature.length, v.fullSignatureBytes)
+  assert.equal(hex.encode(sha256(signature)), v.fullSignatureSha256)
+  assert.deepEqual(sign(a, message), signature, 'no added randomness')
+  // Its two parts, each checked apart from the library: ML-DSA-87 over the RFC's representative
+  // with the RFC's label as context, then ECDSA in DER over the same bytes, by Node's own.
+  const m = representative(message)
+  assert.equal(ml_dsa87.verify(signature.subarray(0, 4627), m, want.mlDsa.publicKey, { context: LABEL }), true)
+  assert.equal(ecdsaChecks(want.ecdsa.publicKey, m, signature.subarray(4627), 'der'), true)
+  assert.equal(check(a.signing, message, signature), true)
+  assert.equal(check(a.signing, utf8('hellp'), signature), false)
+  assert.equal(check(b.signing, message, signature), false)
+  // One part alone is not enough: each from the right key, with the other from another key.
+  const other = sign(b, message)
+  assert.equal(check(a.signing, message, join(signature.subarray(0, 4627), other.subarray(4627))), false, 'ECDSA by another key')
+  assert.equal(check(a.signing, message, join(other.subarray(0, 4627), signature.subarray(4627))), false, 'ML-DSA by another key')
+  assert.equal(check(a.signing, message, signature.subarray(0, 4627)), false, 'ML-DSA alone')
+  assert.equal(check(a.signing, message, join(signature, Uint8Array.of(0))), false, 'a byte after it')
+  assert.equal(check(a.signing.subarray(1), message, signature), false)
+  // The small key signs nothing a full signature takes.
+  assert.equal(check(join(a.signing.subarray(0, 2592), a.small), message, signature), false)
+})
+
+test('a small signature: ECDSA on P-384 with SHA-384, 96 bytes, by the small key', async () => {
+  const mainSecret = hex.decode(tutor.mainSecret)
+  const [a, b] = await Promise.all(vectors.accessKeys.map((v: { id: string }) => accessKey(mainSecret, v.id)))
+  const v = vectors.accessKeys[0]
+  const signature = signSmall(a, message)
+  assert.equal(signature.length, 96)
+  assert.equal(hex.encode(signature), v.smallSignature)
+  assert.deepEqual(signSmall(a, message), signature, 'no added randomness')
+  assert.equal(ecdsaChecks(accessParts(mainSecret, v.id).small.publicKey, message, signature, 'ieee-p1363'), true, 'r then s, by Node')
+  assert.equal(checkSmall(a.small, message, signature), true)
+  assert.equal(checkSmall(a.small, utf8('hellp'), signature), false)
+  assert.equal(checkSmall(b.small, message, signature), false)
+  assert.equal(checkSmall(a.signing.subarray(2592), message, signature), false, "not the full signature's P-384 key")
+  assert.equal(checkSmall(a.small, message, signature.subarray(1)), false)
+  assert.equal(checkSmall(a.small, message, new Uint8Array(96)), false)
+  // A signature is not an id: r with the order less s is a second spelling that checks, made
+  // without the key. ECDSA allows it, and so does RFC 10073's signature, which holds one.
+  const s = P384_ORDER - number(signature.subarray(48))
+  const second = join(signature.subarray(0, 48), hex.decode(s.toString(16).padStart(96, '0')))
+  assert.notDeepEqual(second, signature)
+  assert.equal(checkSmall(a.small, message, second), true)
+})
+
+test('locking with a key: AES-256-GCM, the nonce, then the locked bytes and their tag', async () => {
+  const key = newKey()
+  assert.equal(key.length, 32)
+  const locked = await lockWith(key, message)
+  assert.equal(locked.length, 12 + message.length + 16)
+  assert.deepEqual(aesOpen(key, locked.subarray(0, 12), locked.subarray(12)), message, 'opened by Node')
+  assert.deepEqual(await openWith(key, locked), message)
+  assert.notDeepEqual(await lockWith(key, message), locked, 'a new nonce each time')
+  // Locked by Node, opened by the library.
+  const nonce = randomBytes(12)
+  const c = createCipheriv('aes-256-gcm', key, nonce)
+  const byNode = join(nonce, c.update(message), c.final(), c.getAuthTag())
+  assert.deepEqual(await openWith(key, byNode), message)
+  await assert.rejects(openWith(newKey(), locked), /does not open/)
+  const changed = locked.slice()
+  changed[14]! ^= 1
+  await assert.rejects(openWith(key, changed), /does not open/)
+  await assert.rejects(openWith(key, locked.subarray(0, 27)), /not something locked/)
+  await assert.rejects(lockWith(key.subarray(1), message), /32 bytes/)
+  assert.deepEqual(await openWith(key, await lockWith(key, new Uint8Array(0))), new Uint8Array(0))
+})
+
+test('locking to access keys: HPKE to each key, the content locked once', async () => {
+  const mainSecret = hex.decode(tutor.mainSecret)
+  const [a, b] = await Promise.all(vectors.accessKeys.map((v: { id: string }) => accessKey(mainSecret, v.id)))
+  const stranger = await accessKeyFrom(new Uint8Array(32).fill(3))
+  const locked = await lock([a.encryption, b.encryption], message)
+  assert.equal(SLOT_LENGTH, 1713)
+  assert.equal(locked.length, 2 + 2 * 1713 + 32 + 12 + message.length + 16)
+  assert.deepEqual(locked.subarray(0, 2), Uint8Array.of(0, 2), 'how many keys')
+  // Opened without the library, for each key: the hybrid KEM by @noble/post-quantum, HPKE's key
+  // schedule by hand for KEM 0x0051, KDF 0x0003, AEAD 0x0002, and AES-GCM by Node.
+  vectors.accessKeys.forEach((v: { id: string }, i: number) => {
+    const slot = locked.subarray(2 + i * 1713, 2 + (i + 1) * 1713)
+    const shared = ml_kem1024_p384.decapsulate(slot.subarray(0, 1665), accessParts(mainSecret, v.id).encryptionSeed)
+    const { key, baseNonce } = keySchedule({ kem: 0x0051, kdf: 0x0003, aead: 0x0002, hash: 'sha512' }, shared, new Uint8Array(0))
+    const fresh = aesOpen(key, baseNonce, slot.subarray(1665))
+    assert.equal(fresh.length, 32)
+    assert.deepEqual(sha256(fresh), locked.subarray(2 + 2 * 1713, 2 + 2 * 1713 + 32), "the fresh key's SHA-256")
+    const body = locked.subarray(2 + 2 * 1713 + 32)
+    assert.deepEqual(aesOpen(fresh, body.subarray(0, 12), body.subarray(12)), message)
+  })
+  assert.deepEqual(await open(a, locked), message)
+  assert.deepEqual(await open(b, locked), message)
+  await assert.rejects(open(stranger, locked), /not locked to this access key/)
+  for (const at of [5, 1700, 2 + 2 * 1713 + 3, locked.length - 20, locked.length - 1]) {
+    const changed = locked.slice()
+    changed[at]! ^= 1
+    // A changed slot of a's leaves b's: what must never happen is other bytes coming out.
+    for (const key of [a, b]) assert.deepEqual(await open(key, changed).catch(() => message), message)
+  }
+  const changed = locked.slice()
+  changed[locked.length - 20]! ^= 1
+  await assert.rejects(open(a, changed), /does not open/)
+  await assert.rejects(open(a, locked.subarray(0, locked.length - 3)), /does not open/)
+  await assert.rejects(open(a, Uint8Array.of(0, 0)), /not something locked/)
+  await assert.rejects(open(a, locked.subarray(0, 2000)), /not something locked/)
+  await assert.rejects(lock([], message), /between 1 and 65,535/)
+  await assert.rejects(lock([a.encryption.subarray(1)], message), /1665 bytes/)
+  assert.notDeepEqual(await lock([a.encryption], message), await lock([a.encryption], message), 'a fresh key each time')
+})
+
+test('one locked thing opens to the same bytes for every key, or to nothing', async () => {
+  const a = await accessKeyFrom(new Uint8Array(32).fill(1))
+  const b = await accessKeyFrom(new Uint8Array(32).fill(2))
+  // Two honest locks of different content, then b's slot moved into a's: b would now be handed
+  // another key than the one the content was locked with.
+  const one = await lock([a.encryption, b.encryption], utf8('for a'))
+  const two = await lock([a.encryption, b.encryption], utf8('for b'))
+  const crossed = one.slice()
+  crossed.set(two.subarray(2 + 1713, 2 + 2 * 1713), 2 + 1713)
+  assert.deepEqual(await open(a, crossed), utf8('for a'))
+  await assert.rejects(open(b, crossed), /not locked to this access key/, "the other key's SHA-256 is not the one written")
+})
+
+test('the example in the README runs', async () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+  const example = readme.slice(readme.indexOf('## Use it')).match(/```ts\n([\s\S]*?)```/)?.[1]
+  assert.ok(example, 'Use it has an example')
+  assert.ok(example.includes("from '@foundationforest/keys'"))
+  // Run from here, on the source: the package's name is the only thing changed.
+  mkdirSync(new URL('../build/', import.meta.url), { recursive: true })
+  writeFileSync(new URL('../build/readme-example.ts', import.meta.url), example.replace("'@foundationforest/keys'", "'../src/index.ts'"))
+  await import(new URL('../build/readme-example.ts', import.meta.url).href)
+})
+
+// snarkjs keeps its BN254 curve, and the curve's worker threads, alive in a global of
+// ffjavascript's: stopping them lets this file's process end, so every result is reported.
+after(() => (globalThis as { curve_bn128?: { terminate(): Promise<void> } }).curve_bn128?.terminate())

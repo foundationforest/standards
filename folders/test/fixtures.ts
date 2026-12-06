@@ -2,14 +2,14 @@
 // key: the keys come from keys/, as an app gets them.
 
 import { readFileSync } from 'node:fs'
-import { accessKey, mainKey, openingHalf, serviceKey } from '@foundationforest/keys'
+import { accessKey, mainKey, openingHalf, serviceKey } from '@foundationforest/old-keys'
 import { hex } from '../src/bytes.ts'
 import { canonical } from '../src/canonical.ts'
 import type { Key } from '../src/keys.ts'
 import { type Body, type SignedEntry, type UnsignedEntry, signAs, signingInput } from '../src/entry.ts'
 
 /** keys/'s pinned vectors: its test seed (bytes 00 01 … 1f), its profiles, their encryption keys and its access key. */
-export const KEYS = JSON.parse(readFileSync(new URL('../../keys/test/vectors.json', import.meta.url), 'utf8'))
+export const KEYS = JSON.parse(readFileSync(new URL('../../old/keys/test/vectors.json', import.meta.url), 'utf8'))
 export const SEED = hex.decode(KEYS.seed)
 /** A second person. */
 export const OTHER_SEED = new Uint8Array(32).fill(7)

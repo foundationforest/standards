@@ -9,7 +9,7 @@
 
 import { groth16 } from 'snarkjs'
 
-import { type Point, addressOf, checkBytes, pointOf, profileScalarOf, publicKeyOf, scopeOf, unpackSignature } from '@foundationforest/keys'
+import { type Point, addressOf, checkBytes, pointOf, profileScalarOf, publicKeyOf, scopeOf, unpackSignature } from '@foundationforest/old-keys'
 import { type SnarkjsProof, proofFromBytes } from './bytes.ts'
 import { seedNumber } from './field.ts'
 import { BOUND, DEPTH, type List, TRUST_WIDTH, signedBytes } from './list.ts'

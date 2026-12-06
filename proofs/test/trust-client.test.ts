@@ -9,12 +9,12 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { BN254_R, keyScalar, mainKey, publicKeyOf, scopeOf } from '@foundationforest/keys'
+import { BN254_R, keyScalar, mainKey, publicKeyOf, scopeOf } from '@foundationforest/old-keys'
 import { DEPTH, REPORTS_WIDTH, TRUST_WIDTH, buildList, keyNumber, proveTrust, trustInput, type ListLeaf } from '../src/index.ts'
 import { TRUST_KEY } from '../src/trust-key.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const keysVectors = JSON.parse(readFileSync(join(here, '../../keys/test/vectors.json'), 'utf8'))
+const keysVectors = JSON.parse(readFileSync(join(here, '../../old/keys/test/vectors.json'), 'utf8'))
 const seed = Uint8Array.from(Buffer.from(keysVectors.seed, 'hex'))
 
 // The person's tutoring/buyer profile in an index's trust list, among made-up profiles.

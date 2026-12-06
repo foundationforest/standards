@@ -1,32 +1,24 @@
-// Forest keys: the seed, and every key derived from it. Runs in a browser or in Node, and talks
-// to nothing. See README.md.
+// Forest keys: the seed, and everything the recipe derives from it. Runs in a browser or in Node,
+// and talks to nothing. See README.md.
 
-export { TEXT, SEED_LENGTH, hkdf } from './hkdf.ts'
-export { newSeed, exportWords, importWords, WORD_COUNT } from './words.ts'
-export { BN254_R, fieldHash, isFieldElement, nameHashOf, scopeOf, seedNumber } from './field.ts'
+export { SEED_LENGTH, TEXT, TEXT_HASH_LENGTH, hkdf, textHash } from './recipe.ts'
+export { WORD_COUNT, exportWords, importWords, newSeed } from './words.ts'
+export { PROFILE_ID_LENGTH, PROOF_SECRET_LENGTH, profileId, profileIdBytes, proofNumber, proofSecret, verifierNumber } from './profile.ts'
+export { FINGERPRINT_LENGTH, MAIN_PUBLIC_KEY_LENGTH, MAIN_SIGNATURE_LENGTH, checkMain, fingerprintOf, mainKey, signMain, type MainKey } from './main.ts'
 export {
-  BASE8,
-  SCALAR_BITS,
-  SUBGROUP_ORDER,
-  addressOf,
-  bytesMessage,
-  keyScalar,
-  packPoint,
-  packSignature,
-  pointOf,
-  publicKeyOf,
-  signBytes,
-  signWithScalar,
-  unpackPoint,
-  unpackSignature,
-  checkBytes,
-  checkWithPublicKey,
-  type Point,
-  type Signature,
-} from './curve.ts'
-export { mainKey, profileScalarOf, type MainKey } from './profile.ts'
-export { openingHalf, type OpeningHalf } from './opening.ts'
-export { accessKey, newAccessKey, type AccessKey } from './access.ts'
-export { PAY_CHAINS, evmAddressOf, isEvmAddress, payAddresses, payKey, type PayAddresses, type PayChain, type PayKey } from './pay.ts'
-export { stampNumberOf } from './verifier.ts'
-export { serviceKey, type ServiceKey } from './service.ts'
+  ACCESS_SECRET_LENGTH,
+  ENCRYPTION_KEY_LENGTH,
+  SIGNING_KEY_LENGTH,
+  SMALL_KEY_LENGTH,
+  SMALL_SIGNATURE_LENGTH,
+  accessKey,
+  accessKeyFrom,
+  check,
+  checkSmall,
+  newAccessKeyId,
+  sign,
+  signSmall,
+  type AccessKey,
+} from './access.ts'
+export { KEY_LENGTH, SLOT_LENGTH, lock, lockWith, newKey, open, openWith } from './lock.ts'
+export { BN254_R, PROOF_LENGTH, checkMainKeyProof, mainKeyProof, type Artifacts, type MainKeyProof } from './proof.ts'
