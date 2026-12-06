@@ -77,8 +77,9 @@ result gives its secret back.
 A profile's id is `SHA-256(proof secret ‖ textHash("forest/profile/" ‖ label))`: 32 bytes, written
 in base58 (the Bitcoin alphabet), almost always 43 or 44 characters.
 
-- **One per person per label.** The same seed and label always give the same id, nobody else can
-  make it, and it says nothing of the person's other ids.
+- **One per seed per label;** tying a person to one seed is a verifier's job. The same seed and
+  label always give the same id, nobody else can make it, and it says nothing of the person's other
+  ids.
 - **It never changes,** not even when the proofs' math is replaced: SHA-256 is a hash any kind of
   proof can work out, which is why the id uses it though Poseidon would be lighter. The 55 bytes
   hashed fit one SHA-256 block, which keeps the proof small.
@@ -307,8 +308,8 @@ above.
 ## Promises
 
 - **The same seed gives the same ids and keys,** in any app, on any device, every time.
-- **A profile id never changes,** and a person has one per label: no new key and no new proof gives
-  them a second.
+- **A profile id never changes,** and a seed has one per label: no new key and no new proof gives
+  it a second.
 - **Nothing ties two profiles together, or two verifiers** (Limits). Each id and key is made with
   its own label's text, and each number with its verifier's own name, so one says nothing of
   another, as long as no two verifiers share a name.
@@ -351,7 +352,7 @@ secret, so it makes proofs as the person. The only way out is a new seed and new
 
 **Why does a profile have an id and a main key, and not one key that is both?**
 They do different jobs with different math. The id has to be worked out inside a proof, so that a
-person gets exactly one per label. The main key has to be the most cautious signature there is, and
+seed gets exactly one per label. The main key has to be the most cautious signature there is, and
 that kind is far too heavy to work out inside a proof. So the id is what everyone points at, and a
 proof names the key that speaks for it.
 
