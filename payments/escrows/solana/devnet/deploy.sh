@@ -4,7 +4,7 @@
 # escrow programs on devnet, named in this record's `earlier`, are never touched: their ids are only
 # read.
 #
-#   FOREST_DEVNET_SEED=<the phrase> escrows/solana/devnet/deploy.sh
+#   FOREST_DEVNET_SEED=<the phrase> payments/escrows/solana/devnet/deploy.sh
 #
 # 1. Keys. Every devnet key comes from one phrase, so any machine holding it gets the same keys and
 #    the same program id. The recipe, reproducible with any language's standard library:
@@ -14,7 +14,7 @@
 #      key    = the ed25519 keypair whose secret seed is `seed` (Solana's Keypair.fromSeed)
 #
 #    One label per key: `deploy` (pays for the deploy and holds the upgrade authority until step 4
-#    removes it), `payer` (pays every fee and deposit in escrows/solana/client/scripts/devnet.ts, as
+#    removes it), `payer` (pays every fee and deposit in payments/escrows/solana/client/scripts/devnet.ts, as
 #    a fee payer would: each escrow's sponsor, and the authority of the test dollars it makes),
 #    `buyer` and `seller` (each escrow's payer and recipient), and `escrow-v4-program`, version 4's
 #    program id (version 3's, upgraded in place from version 2, was `escrow-v2-program-2`; the
@@ -23,14 +23,14 @@
 #    the repo: the directory mode 700, the files 600, and a file holding another key is refused,
 #    not overwritten. Only public keys are printed, and the phrase is in no file. Any phrase works;
 #    the id must be no program this record names but the record's own.
-# 2. Build. escrows/solana/program's Cargo.toml, Cargo.lock and src are copied into
-#    escrows/solana/devnet/target/ (ignored), `declare_id!` alone is replaced with the devnet id, checked to
+# 2. Build. payments/escrows/solana/program's Cargo.toml, Cargo.lock and src are copied into
+#    payments/escrows/solana/devnet/target/ (ignored), `declare_id!` alone is replaced with the devnet id, checked to
 #    appear exactly once, and the copy is built for SBPF v3.
 # 3. Deploy a fresh id (the same bytes are left as they are, and other bytes refused, exit 4): the
 #    exact cost computed first, the way Solana CLI 4.2.2 spends it, refused (exit 3) if the deploy
 #    key holds less. Writes go over RPC.
 # 4. Check the deployed bytes are the built ones, remove the upgrade authority (`--final`, which
-#    cannot be undone), and record everything public in escrows/solana/devnet/devnet.json; the CLI
+#    cannot be undone), and record everything public in payments/escrows/solana/devnet/devnet.json; the CLI
 #    prints no signature for the removal, so it is read back from the deploy key's history. If the
 #    record names another program, that program's record (its keys, dollars, deals and
 #    transactions) first moves into `earlier`, whole, as it was, and the record starts again with
@@ -46,7 +46,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/../../.." && pwd)
+root=$(cd "$here/../../../.." && pwd)
 out="$here/target"
 record="$here/devnet.json"
 keys="${FOREST_DEVNET_KEYS:-$HOME/.forest-devnet/keys}"
@@ -192,7 +192,7 @@ const fs = require('fs')
 const [recordPath, out, id, sha, so, mode, keysJson, lib, label, rpc] = process.argv.slice(2)
 const keys = JSON.parse(keysJson)
 const version = Number(/^pub const VERSION: u8 = (\d+);$/m.exec(fs.readFileSync(lib, 'utf8'))[1])
-const note = `The devnet deploy of the escrow. Public keys, addresses and signatures only. Every key comes from the devnet phrase by the recipe in escrows/solana/devnet/deploy.sh, which writes the keypairs outside the repo; the program id's label is ${label}. Written by escrows/solana/devnet/deploy.sh and escrows/solana/client/scripts/devnet.ts. \`earlier\` keeps the records of the escrow's earlier programs on devnet, each as it was.`
+const note = `The devnet deploy of the escrow. Public keys, addresses and signatures only. Every key comes from the devnet phrase by the recipe in payments/escrows/solana/devnet/deploy.sh, which writes the keypairs outside the repo; the program id's label is ${label}. Written by payments/escrows/solana/devnet/deploy.sh and payments/escrows/solana/client/scripts/devnet.ts. \`earlier\` keeps the records of the escrow's earlier programs on devnet, each as it was.`
 let record = fs.existsSync(recordPath) ? JSON.parse(fs.readFileSync(recordPath, 'utf8')) : { note, cluster: 'devnet', rpc: 'https://api.devnet.solana.com' }
 if (record.escrow && record.escrow.programId !== id) {
   // Another program's record moves into `earlier` whole, as it was; the record starts again.

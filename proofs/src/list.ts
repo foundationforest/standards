@@ -14,7 +14,7 @@ import { poseidon2 } from 'poseidon-lite/poseidon2'
 import { poseidon3 } from 'poseidon-lite/poseidon3'
 import { poseidon5 } from 'poseidon-lite/poseidon5'
 
-import { type Point, isFieldElement } from '@foundationforest/keys'
+import { type Point, isFieldElement } from '@foundationforest/old-keys'
 
 /** The circuits' depth: a list holds at most 2^DEPTH leaves, its first among them. */
 export const DEPTH = 20

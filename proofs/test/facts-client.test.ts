@@ -15,7 +15,7 @@ import { poseidon2 } from 'poseidon-lite/poseidon2'
 import { poseidon3 } from 'poseidon-lite/poseidon3'
 import { poseidon4 } from 'poseidon-lite/poseidon4'
 
-import { mainKey, pointOf, publicKeyOf } from '@foundationforest/keys'
+import { mainKey, pointOf, publicKeyOf } from '@foundationforest/old-keys'
 import {
   BN254_P,
   BN254_R,
@@ -44,7 +44,7 @@ import {
 import { FACTS_KEY } from '../src/facts-key.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const keysVectors = JSON.parse(readFileSync(join(here, '../../keys/test/vectors.json'), 'utf8'))
+const keysVectors = JSON.parse(readFileSync(join(here, '../../old/keys/test/vectors.json'), 'utf8'))
 const seed = Uint8Array.from(Buffer.from(keysVectors.seed, 'hex'))
 const [verifierA] = keysVectors.verifiers
 const S = seedNumber(seed)

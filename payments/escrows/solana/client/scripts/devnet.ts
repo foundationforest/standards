@@ -1,9 +1,9 @@
 // The escrow on devnet, used for real: deals between the devnet parties through
-// escrows/solana/devnet/deploy.sh's deploy, in a classic test dollar and in a Token-2022 dollar with
+// payments/escrows/solana/devnet/deploy.sh's deploy, in a classic test dollar and in a Token-2022 dollar with
 // Open USD's extensions. The `buyer` key is each escrow's payer and the `seller` key its recipient;
 // the labels are the key recipe's.
 //
-//   FOREST_DEVNET_KEYS=<dir> node scripts/devnet.ts        (after escrows/solana/devnet/deploy.sh)
+//   FOREST_DEVNET_KEYS=<dir> node scripts/devnet.ts        (after payments/escrows/solana/devnet/deploy.sh)
 //
 // In the classic test dollar:
 // 1. invoice: the recipient invoices; the payer reads it, checks its options, and pays in one tap
@@ -29,9 +29,9 @@
 //
 // The `payer` key pays every network fee and fronts every rent, the way a fee payer would, and is
 // recorded as each escrow's sponsor. <dir> holds payer.json, buyer.json and seller.json, as
-// escrows/solana/devnet/deploy.sh writes them, read and never printed. The keys must be the ones
-// escrows/solana/devnet/devnet.json names in `keys`. Everything public goes into
-// escrows/solana/devnet/devnet.json. Each step checks the chain first, so the script can be run again
+// payments/escrows/solana/devnet/deploy.sh writes them, read and never printed. The keys must be the ones
+// payments/escrows/solana/devnet/devnet.json names in `keys`. Everything public goes into
+// payments/escrows/solana/devnet/devnet.json. Each step checks the chain first, so the script can be run again
 // after a failure; a mint, and a deal's schedule, are written down before they are sent, so a
 // second run finds the same addresses. FOREST_DEVNET_RPC points it at another devnet RPC.
 

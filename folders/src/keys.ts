@@ -9,9 +9,9 @@
 
 // keys/'s curve alone, not all of keys/, whose encryption keys load age: the core holds no
 // encryption library (README.md, Use it).
-import { type Point, addressOf, pointOf, publicKeyOf } from '@foundationforest/keys/curve'
+import { type Point, addressOf, pointOf, publicKeyOf } from '@foundationforest/old-keys/curve'
 
-export type { Point } from '@foundationforest/keys/curve'
+export type { Point } from '@foundationforest/old-keys/curve'
 
 /** Anything that signs: keys/'s main key, access key or service key. Held in memory only. */
 export type Key = {

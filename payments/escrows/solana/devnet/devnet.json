@@ -1,5 +1,5 @@
 {
-  "note": "The devnet deploy of the escrow. Public keys, addresses and signatures only. Every key comes from the devnet phrase by the recipe in escrows/solana/devnet/deploy.sh, which writes the keypairs outside the repo; the program id's label is escrow-v4-program. Written by escrows/solana/devnet/deploy.sh and escrows/solana/client/scripts/devnet.ts. `earlier` keeps the records of the escrow's earlier programs on devnet, each as it was.",
+  "note": "The devnet deploy of the escrow. Public keys, addresses and signatures only. Every key comes from the devnet phrase by the recipe in payments/escrows/solana/devnet/deploy.sh, which writes the keypairs outside the repo; the program id's label is escrow-v4-program. Written by payments/escrows/solana/devnet/deploy.sh and payments/escrows/solana/client/scripts/devnet.ts. `earlier` keeps the records of the escrow's earlier programs on devnet, each as it was.",
   "cluster": "devnet",
   "rpc": "https://api.devnet.solana.com",
   "keys": {

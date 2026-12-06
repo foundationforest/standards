@@ -1,6 +1,6 @@
 # solana
 
-Part of [Forest's standard](../../README.md), under [escrows](../README.md). Down: the
+Part of [Forest's standard](../../../README.md), under [escrows](../README.md). Down: the
 [security checklist](security-checklist.md).
 
 ## What it is
@@ -246,13 +246,13 @@ The app decides what the program cannot know:
 ## Run it
 
 ```
-cd escrows/solana/program && cargo build-sbf --arch v3             # Solana CLI 4.2.2 or later
-cd escrows/solana/program/tests-litesvm && cargo test              # classic and Token-2022 mints
-cd escrows/solana/program && cargo build-sbf --arch v0 && cd trident-tests \
-  && TRIDENT_WITH_EXIT_CODE=1 cargo run --release --bin fuzz_escrow   # 99: an invariant broke
-npm ci && cd escrows/solana/client && npm run check && npm test    # no chain needed
-FOREST_DEVNET_SEED=<phrase> escrows/solana/devnet/deploy.sh        # devnet: deploy at a new id
-cd escrows/solana/client && FOREST_DEVNET_KEYS=<dir> node scripts/devnet.ts
+cd payments/escrows/solana/program && cargo build-sbf --arch v3      # Solana CLI 4.2.2 or later
+cd payments/escrows/solana/program/tests-litesvm && cargo test       # classic and Token-2022 mints
+cd payments/escrows/solana/program && cargo build-sbf --arch v0 && cd trident-tests \
+  && TRIDENT_WITH_EXIT_CODE=1 cargo run --release --bin fuzz_escrow  # 99: an invariant broke
+npm ci && cd payments/escrows/solana/client && npm run check && npm test   # no chain needed
+FOREST_DEVNET_SEED=<phrase> payments/escrows/solana/devnet/deploy.sh # devnet: deploy at a new id
+cd payments/escrows/solana/client && FOREST_DEVNET_KEYS=<dir> node scripts/devnet.ts
 ```
 
 The fuzzer needs the old program format, a v0 build, and `FOREST_FUZZ_ITERATIONS` sets its size;

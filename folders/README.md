@@ -22,7 +22,7 @@ This README is the standard: `src/` does every MUST in it (MUST, SHOULD and MAY 
 
 ### Folders
 
-A profile's name is its main key's address ([keys](../keys/README.md#main-keys)): no sign-up, no
+A profile's name is its main key's address ([keys](../old/keys/README.md#main-keys)): no sign-up, no
 directory. Its folder is every entry signed for it, one current entry per path:
 
 | Path | What it holds |
@@ -55,7 +55,7 @@ directory. Its folder is every entry signed for it, one current entry per path:
   the main key's own address.
 - `sig` is EdDSA-Poseidon by `key`, else by the main key, over the signing input, UTF-8 of the
   entry's canonical text without `sig`: the 64 bytes, R8 packed then S, in base64url without
-  padding, checked strictly as [keys](../keys/README.md#signatures) sets out.
+  padding, checked strictly as [keys](../old/keys/README.md#signatures) sets out.
 - The id is lowercase hex of SHA-256 of the signing input.
 
 **Canonical text.** An entry travels as exactly its canonical text: RFC 8785 (JCS) over a narrowed
@@ -104,7 +104,7 @@ host reads. The JSON Schema in `schemas/` shapes it, and its fields are the stan
 ```
 
 - **`label`** is the profile's label, one text exactly as keys/'s recipe took it
-  ([keys](../keys/README.md#the-recipe)), and an app writes it in every profile entry but the
+  ([keys](../old/keys/README.md#the-recipe)), and an app writes it in every profile entry but the
   Profiles folder's. The standard names no market: how a label is spelled is the markets repo's,
   and a reader that wants its parts splits the text itself.
 - **With no `label`**, a profile entry states none. It counts as any other, and a reader takes the
@@ -117,11 +117,11 @@ host reads. The JSON Schema in `schemas/` shapes it, and its fields are the stan
   every host, that one included, so a reader that still asks it is pointed on; the old host may keep
   its copies, and readers follow the profile entry.
 - **`openKey`** is the main key's public encryption key, `age1pq1…`
-  ([keys](../keys/README.md#encryption-keys)).
+  ([keys](../old/keys/README.md#encryption-keys)).
   Locked entries and inbox entries are locked to it; a folder whose profile entry has one takes
   inbox entries.
 - **`pay`** lists any of the profile's pay addresses by chain, `solana` or `evm`, as keys/'s
-  `payAddresses` gives them ([keys](../keys/README.md#pay-keys)). They are unsigned: the main key
+  `payAddresses` gives them ([keys](../old/keys/README.md#pay-keys)). They are unsigned: the main key
   signed the profile entry, so they are where the profile says it is paid.
 - **`proofs`** carries the profile's proofs, as many as it has (Proofs); **`keys`** lists the
   access keys the profile hands out (Access keys); **`files`**, as in any entry, names a photo of
@@ -133,7 +133,7 @@ where one is not as above [`profile`]; the rest is a reader's to check.
 ### Access keys
 
 An access key is a key the profile hands out, made from random bytes
-([keys](../keys/README.md#access-keys)), so that an AI app, a service or another person can act for
+([keys](../old/keys/README.md#access-keys)), so that an AI app, a service or another person can act for
 the profile while none of the person's devices is open; every host and reader can check what each
 may do. The profile entry lists each one, `{ key, open?, can, until? }`: its address, its public
 encryption key, what it can do, and when it ended:
@@ -304,7 +304,7 @@ app lists each inbox after its last cursor.
 ### The Profiles folder
 
 The person's Profiles folder keeps their stamps and backups, so a new device needs only the seed.
-It is a folder like any other, the empty label's ([keys](../keys/README.md#the-recipe)).
+It is a folder like any other, the empty label's ([keys](../old/keys/README.md#the-recipe)).
 
 - **Its profile entry holds only `hosts`**: no `label`, no `openKey`, so no inbox and no access
   keys.
@@ -326,7 +326,7 @@ It is a folder like any other, the empty label's ([keys](../keys/README.md#the-r
 
 A **backup** is a second seed whose Profiles folder holds the first in its seed entry, so that
 whatever opens the second opens the first
-([keys](../keys/README.md#what-an-app-that-holds-keys-should-know)). The seed entry is at the single
+([keys](../old/keys/README.md#what-an-app-that-holds-keys-should-know)). The seed entry is at the single
 path `seed`, so a folder holds at most one, and it is locked to that folder's own encryption key
 alone:
 
@@ -479,7 +479,7 @@ payment it asks for, the check runs it all.
 ## Use it
 
 ```ts
-import { mainKey, newAccessKey, openingHalf } from '@foundationforest/keys'
+import { mainKey, newAccessKey, openingHalf } from '@foundationforest/old-keys'
 import { LOCKED_FILE_TYPE, entry, fetchFile, leave, readFolder, readInbox, signMessage, upload, write } from '@foundationforest/folders'
 import { inboxEntry, inboxEntryOf, lock, lockFile, openFile, openInbox } from '@foundationforest/folders/locked'
 
@@ -522,7 +522,7 @@ host that redirects.
 ## Run it
 
 ```
-npm ci && npm run build                       # at the root: keys/, proofs/ and folders to dist/
+npm ci && npm run build                       # at the root: old/keys/, proofs/, folders/ to dist/
 cd folders
 npm run check                                 # type-check
 npm test                                      # everything, on loopback

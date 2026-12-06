@@ -12,7 +12,7 @@ import { verifySignature } from '@zk-kit/eddsa-poseidon'
 import { poseidon2 } from 'poseidon-lite/poseidon2'
 import { poseidon3 } from 'poseidon-lite/poseidon3'
 
-import { pointOf, serviceKey, signWithScalar } from '@foundationforest/keys'
+import { pointOf, serviceKey, signWithScalar } from '@foundationforest/old-keys'
 import {
   BN254_R,
   fromBytes32,
@@ -29,7 +29,7 @@ import {
 } from '../src/index.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const keysVectors = JSON.parse(readFileSync(join(here, '../../keys/test/vectors.json'), 'utf8'))
+const keysVectors = JSON.parse(readFileSync(join(here, '../../old/keys/test/vectors.json'), 'utf8'))
 const seed = Uint8Array.from(Buffer.from(keysVectors.seed, 'hex'))
 const [verifierA, verifierB] = keysVectors.verifiers
 const S = seedNumber(seed)

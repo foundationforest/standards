@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 
 import { groth16 } from 'snarkjs'
 
-import { BN254_R, keyScalar, mainKey, packSignature, publicKeyOf, scopeOf, seedNumber, serviceKey, signBytes } from '@foundationforest/keys'
+import { BN254_R, keyScalar, mainKey, packSignature, publicKeyOf, scopeOf, seedNumber, serviceKey, signBytes } from '@foundationforest/old-keys'
 import { BN254_P, DEPTH, TRUST_WIDTH, buildList, checkTrust, fromBytes32, proofBytes, proofFromBytes, proveTrust, signedBytes, toBytes32, trustInput, type ListLeaf } from '../src/index.ts'
 
 // snarkjs keeps its BN254 curve, and the curve's worker threads, alive in a global of
@@ -25,7 +25,7 @@ after(() => (globalThis as { curve_bn128?: { terminate(): Promise<void> } }).cur
 
 const here = dirname(fileURLToPath(import.meta.url))
 const artifacts = { wasm: join(here, '../trust/setup/trust.wasm'), zkey: join(here, '../trust/setup/trust.zkey') }
-const keysVectors = JSON.parse(readFileSync(join(here, '../../keys/test/vectors.json'), 'utf8'))
+const keysVectors = JSON.parse(readFileSync(join(here, '../../old/keys/test/vectors.json'), 'utf8'))
 const seed = Uint8Array.from(Buffer.from(keysVectors.seed, 'hex'))
 const S = seedNumber(seed)
 const otherSeed = randomBytes(32)

@@ -1,5 +1,7 @@
 # standard
 
+> **The standard is being rebuilt, directory by directory, before launch.** [`keys/`](keys/README.md) is new, and is the standard from here on. [`folders/`](folders/README.md), [`proofs/`](proofs/README.md) and [`payments/escrows/`](payments/escrows/README.md) (the escrow, moved from `escrows/` unchanged) still describe the version the services run, on the keys now in [`old/keys/`](old/keys/README.md). So does everything below this note, which is rewritten last.
+
 Forest lets people offer, deal with and review each other through profiles they own, with no platform in the middle. The standard is the one part everyone shares: the formats, recipes and checks that let any app, host, index or verifier work with any other. Everything else sits on top of it and can be replaced.
 
 ## The picture
@@ -18,7 +20,7 @@ Forest lets people offer, deal with and review each other through profiles they 
 | `keys/` | The recipe that makes every key from your seed, and access keys | Whenever an app holds a seed |
 | `proofs/` | Four proofs a device makes and anyone checks: that a profile comes from a stamped seed; the reports on all your profiles added up, label by label; the numbers an index holds for one of your profiles, shown on another without naming it; and facts you choose from a stamp, shown to one reader | When a profile shows it's verified, its reports or its trust, or shows someone facts about you |
 | `folders/` | How a profile writes, locks and reads its entries; the inbox; files; the Profiles folder; and the host API every host answers | Everything a profile says |
-| `escrows/` | A lockbox on chain that holds a deal's money by a schedule both sides agreed. On Solana, the one place the standard touches a chain | When payments come; no app offers them yet |
+| `payments/escrows/` | A lockbox on chain that holds a deal's money by a schedule both sides agreed. On Solana, the one place the standard touches a chain | When payments come; no app offers them yet |
 
 ## What's not here
 

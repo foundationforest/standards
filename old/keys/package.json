@@ -1,0 +1,40 @@
+{
+  "name": "@foundationforest/old-keys",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Forest keys: a seed of 24 words, and the keys mixed from it on three texts: the seed's number the circuits take, one main key per label on Baby Jubjub (its name and signature) with its opening half, the Profiles folder's from the empty label, the person's stamp number at each verifier, and one pay key per label on each chain (Solana, EVM); service keys and access keys from their random bytes; and EdDSA-Poseidon signatures.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./curve": {
+      "types": "./dist/curve.d.ts",
+      "default": "./dist/curve.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "check": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@scure/base": "2.4.0",
+    "@scure/bip39": "2.4.0",
+    "age-encryption": "0.3.1",
+    "poseidon-lite": "0.3.0"
+  },
+  "devDependencies": {
+    "@noble/post-quantum": "0.5.4",
+    "@zk-kit/baby-jubjub": "1.0.3",
+    "@zk-kit/eddsa-poseidon": "1.0.4"
+  }
+}

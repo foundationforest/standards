@@ -15,11 +15,11 @@
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { accessKey, fieldHash, keyScalar, mainKey, openingHalf, packSignature, payAddresses, publicKeyOf, seedNumber, serviceKey, signBytes } from '@foundationforest/keys'
+import { accessKey, fieldHash, keyScalar, mainKey, openingHalf, packSignature, payAddresses, publicKeyOf, seedNumber, serviceKey, signBytes } from '@foundationforest/old-keys'
 import { REPORTS_WIDTH, TRUST_WIDTH, type ListLeaf, buildList, proofBytes, proveReports, proveTrust, proveVerification, signStamp, signedBytes, stampNumberOf, toBytes32 } from '@foundationforest/proofs'
 import { b64u, hex } from '../src/bytes.ts'
 
-const KEYS = JSON.parse(readFileSync(new URL('../../keys/test/vectors.json', import.meta.url), 'utf8'))
+const KEYS = JSON.parse(readFileSync(new URL('../../old/keys/test/vectors.json', import.meta.url), 'utf8'))
 const seed = hex.decode(KEYS.seed)
 const LABEL = 'tutoring/seller'
 const VERIFIER = 'verifier-a.example'

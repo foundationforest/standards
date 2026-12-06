@@ -8,7 +8,7 @@
 
 import { groth16 } from 'snarkjs'
 
-import { type Point, addressOf, pointOf, profileScalarOf, publicKeyOf } from '@foundationforest/keys'
+import { type Point, addressOf, pointOf, profileScalarOf, publicKeyOf } from '@foundationforest/old-keys'
 import { type SnarkjsProof, proofFromBytes } from './bytes.ts'
 import { isFieldElement, nameHashOf, scopeOf, seedNumber, stampNumberOf } from './field.ts'
 import { type SignedStamp, type VerifierKey, stampSigned } from './stamp.ts'

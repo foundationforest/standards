@@ -14,7 +14,7 @@ import { poseidon3 } from 'poseidon-lite/poseidon3'
 import { poseidon4 } from 'poseidon-lite/poseidon4'
 import { groth16 } from 'snarkjs'
 
-import { type Point, addressOf, pointOf } from '@foundationforest/keys'
+import { type Point, addressOf, pointOf } from '@foundationforest/old-keys'
 import { type SnarkjsProof, proofBytes, proofFromBytes } from './bytes.ts'
 import { fieldHash, isFieldElement, nameHashOf, scopeOf, seedNumber, stampNumberOf } from './field.ts'
 import { type SignedStamp, type VerifierKey, stampSigned } from './stamp.ts'

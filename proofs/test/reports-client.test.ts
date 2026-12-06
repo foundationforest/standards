@@ -12,12 +12,12 @@ import { fileURLToPath } from 'node:url'
 import { poseidon2 } from 'poseidon-lite/poseidon2'
 import { poseidon4 } from 'poseidon-lite/poseidon4'
 
-import { BN254_R, keyScalar, mainKey, publicKeyOf, scopeOf, seedNumber } from '@foundationforest/keys'
+import { BN254_R, keyScalar, mainKey, publicKeyOf, scopeOf, seedNumber } from '@foundationforest/old-keys'
 import { DEPTH, REPORTS_LABELS, REPORTS_WIDTH, TRUST_WIDTH, buildList, keyNumber, labelsNumber, proveReports, reportsInput, type ListLeaf } from '../src/index.ts'
 import { REPORTS_KEY } from '../src/reports-key.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const keysVectors = JSON.parse(readFileSync(join(here, '../../keys/test/vectors.json'), 'utf8'))
+const keysVectors = JSON.parse(readFileSync(join(here, '../../old/keys/test/vectors.json'), 'utf8'))
 const seed = Uint8Array.from(Buffer.from(keysVectors.seed, 'hex'))
 
 // Six labels, two of the person's profiles reported, among made-up profiles.

@@ -21,7 +21,7 @@ one statement with its own circuit and its own setup, in `verification/`, `repor
 
 Each needs the seed, so only the person's own device makes one.
 
-- The device makes a proof from the seed's number ([keys](../keys/README.md#the-recipe)), so the
+- The device makes a proof from the seed's number ([keys](../old/keys/README.md#the-recipe)), so the
   seed never leaves it. Inside every proof, each profile's key is worked out from the seed as keys/
   derives it, so a proof holds only for profiles of the seed behind it, and a second key for the
   same label has no proof.
@@ -53,13 +53,13 @@ whom it signs for and how many stamps each gets; a reader decides which verifier
 **The stamp** is *stamp number, facts, the verifier's name*, signed by the verifier:
 
 - The stamp number is `Poseidon(the seed's number, name hash)`
-  ([keys](../keys/README.md#the-recipe)). The device sends it once: the verifier learns nothing
+  ([keys](../old/keys/README.md#the-recipe)). The device sends it once: the verifier learns nothing
   else derived from the seed, and sees the same number each time for that person.
 - The facts are one number below BN254's scalar order, whatever the verifier puts there. One that
   wants its people to show facts makes it from a list (Facts as a list, below); from any other
   number, no fact can be shown. Every proof keeps the number private.
 - The verifier signs `Poseidon(name hash, stamp number, facts)` by EdDSA-Poseidon, with its service
-  key on Baby Jubjub ([keys](../keys/README.md#service-keys)) (`signStamp`). It hashes the stamp
+  key on Baby Jubjub ([keys](../old/keys/README.md#service-keys)) (`signStamp`). It hashes the stamp
   itself, its name hash first, and never signs a raw number someone hands it, so nothing it signs
   for another purpose can pass as a stamp. Whoever holds its key can sign stamps for people who do
   not exist.
@@ -74,7 +74,7 @@ whom it signs for and how many stamps each gets; a reader decides which verifier
 (`factsNumber`):
 
 - **A fact** is a name, a value and a salt. The name and the value are text, and each enters as its
-  number, as keys/ makes a text's number ([keys](../keys/README.md#the-recipe)), with nothing
+  number, as keys/ makes a text's number ([keys](../old/keys/README.md#the-recipe)), with nothing
   joined. The salt is a random number below BN254's scalar order, which the verifier draws for each
   fact (`newFact`), so the facts number says nothing to someone who can guess the rest of the list.
 - **A leaf** is `Poseidon(name's number, value's number, salt)`. The list's leaves, in order, then
@@ -321,7 +321,7 @@ Node 22.18 or later; circom 2.2.3, the Linux binary from its GitHub release, who
 `@zk-kit/binary-merkle-root.circom` 2.0.0.
 
 ```
-npm ci && npm run build        # at the root: every package; keys/ and proofs/ to dist/
+npm ci && npm run build        # at the root: every package; old/keys/ and proofs/ to dist/
 cd proofs
 npm run fetch                  # each setup's committed files, hash-checked
 npm run compile                # circom 2.2.3 on PATH or in CIRCOM; checks each against its setup.json

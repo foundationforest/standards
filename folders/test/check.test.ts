@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { describe, test } from 'node:test'
-import { mainKey } from '@foundationforest/keys'
+import { mainKey } from '@foundationforest/old-keys'
 import { utf8 } from '../src/bytes.ts'
 import { CHECK_LABELS, type HostCheck, checkHost } from '../src/check.ts'
 import { type Payment, type Result, write } from '../src/client.ts'

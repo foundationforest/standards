@@ -10,7 +10,7 @@ import { poseidon2 } from 'poseidon-lite/poseidon2'
 import { poseidon4 } from 'poseidon-lite/poseidon4'
 import { groth16 } from 'snarkjs'
 
-import { type Point, addressOf, checkBytes, keyScalar, pointOf, profileScalarOf, publicKeyOf, scopeOf, unpackSignature } from '@foundationforest/keys'
+import { type Point, addressOf, checkBytes, keyScalar, pointOf, profileScalarOf, publicKeyOf, scopeOf, unpackSignature } from '@foundationforest/old-keys'
 import { type SnarkjsProof, proofFromBytes } from './bytes.ts'
 import { seedNumber } from './field.ts'
 import { BOUND, DEPTH, type List, REPORTS_WIDTH, signedBytes } from './list.ts'

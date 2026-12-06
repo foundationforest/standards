@@ -12,7 +12,7 @@ import { poseidon2 } from 'poseidon-lite/poseidon2'
 import { poseidon3 } from 'poseidon-lite/poseidon3'
 import { poseidon5 } from 'poseidon-lite/poseidon5'
 
-import { BN254_R, type Point, addressOf, checkBytes, fieldHash, keyScalar, packSignature, pointOf, publicKeyOf, serviceKey, signBytes } from '@foundationforest/keys'
+import { BN254_R, type Point, addressOf, checkBytes, fieldHash, keyScalar, packSignature, pointOf, publicKeyOf, serviceKey, signBytes } from '@foundationforest/old-keys'
 import { BOUND, DEPTH, END, REPORTS_WIDTH, TRUST_WIDTH, buildList, keyNumber, leafHash, signedBytes, type ListLeaf } from '../src/index.ts'
 
 const field = () => BigInt('0x' + randomBytes(32).toString('hex')) % BN254_R

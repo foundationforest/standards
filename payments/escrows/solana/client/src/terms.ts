@@ -3,7 +3,7 @@
 // take-back would land, and what a split pays.
 //
 // The escrow's two options, each off unless set: `arbiter`, a key that may decide any split, and
-// `schedule`, `{ windows: [{ until, payerShare }], end }` (the format in `escrows/README.md`).
+// `schedule`, `{ windows: [{ until, payerShare }], end }` (the format in `payments/escrows/README.md`).
 // Their shape is defined here, since the program defines what they mean; an offer field that
 // carries them is the market's to suggest (foundationforest/markets). Everything else about a deal
 // (the recipient, the amount, the token) comes from the deal itself. Nothing here reads a market

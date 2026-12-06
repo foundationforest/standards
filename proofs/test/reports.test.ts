@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 
 import { groth16 } from 'snarkjs'
 
-import { BN254_R, type Point, keyScalar, mainKey, packSignature, publicKeyOf, scopeOf, seedNumber, serviceKey, signBytes } from '@foundationforest/keys'
+import { BN254_R, type Point, keyScalar, mainKey, packSignature, publicKeyOf, scopeOf, seedNumber, serviceKey, signBytes } from '@foundationforest/old-keys'
 import {
   BN254_P,
   DEPTH,
@@ -41,7 +41,7 @@ after(() => (globalThis as { curve_bn128?: { terminate(): Promise<void> } }).cur
 
 const here = dirname(fileURLToPath(import.meta.url))
 const artifacts = { wasm: join(here, '../reports/setup/reports.wasm'), zkey: join(here, '../reports/setup/reports.zkey') }
-const keysVectors = JSON.parse(readFileSync(join(here, '../../keys/test/vectors.json'), 'utf8'))
+const keysVectors = JSON.parse(readFileSync(join(here, '../../old/keys/test/vectors.json'), 'utf8'))
 const seed = Uint8Array.from(Buffer.from(keysVectors.seed, 'hex'))
 const S = seedNumber(seed)
 

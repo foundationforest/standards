@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { accessKey, mainKey, openingHalf } from '@foundationforest/keys'
+import { accessKey, mainKey, openingHalf } from '@foundationforest/old-keys'
 import { stampFromJson, stampToJson } from '@foundationforest/proofs'
 import { bech32 } from '@scure/base'
 import { b64u, hex } from '../src/bytes.ts'

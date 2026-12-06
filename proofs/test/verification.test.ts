@@ -14,7 +14,7 @@ import { derivePublicKey, signMessage } from '@zk-kit/eddsa-poseidon'
 import { poseidon2 } from 'poseidon-lite/poseidon2'
 import { groth16 } from 'snarkjs'
 
-import { addressOf, mainKey, nameHashOf, pointOf, publicKeyOf, seedNumber, serviceKey, signWithScalar } from '@foundationforest/keys'
+import { addressOf, mainKey, nameHashOf, pointOf, publicKeyOf, seedNumber, serviceKey, signWithScalar } from '@foundationforest/old-keys'
 import {
   BN254_R,
   checkVerification,
@@ -35,7 +35,7 @@ after(() => (globalThis as { curve_bn128?: { terminate(): Promise<void> } }).cur
 
 const here = dirname(fileURLToPath(import.meta.url))
 const artifacts = { wasm: join(here, '../verification/setup/verification.wasm'), zkey: join(here, '../verification/setup/verification.zkey') }
-const keysVectors = JSON.parse(readFileSync(join(here, '../../keys/test/vectors.json'), 'utf8'))
+const keysVectors = JSON.parse(readFileSync(join(here, '../../old/keys/test/vectors.json'), 'utf8'))
 const seed = Uint8Array.from(Buffer.from(keysVectors.seed, 'hex'))
 const NAME = keysVectors.verifiers[0].name
 const OTHER_NAME = keysVectors.verifiers[1].name

@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { poseidon2 } from 'poseidon-lite/poseidon2'
 import { groth16 } from 'snarkjs'
 
-import { mainKey, pointOf, seedNumber } from '@foundationforest/keys'
+import { mainKey, pointOf, seedNumber } from '@foundationforest/old-keys'
 import {
   BN254_R,
   checkFacts,
@@ -38,7 +38,7 @@ after(() => (globalThis as { curve_bn128?: { terminate(): Promise<void> } }).cur
 
 const here = dirname(fileURLToPath(import.meta.url))
 const artifacts = { wasm: join(here, '../facts/setup/facts.wasm'), zkey: join(here, '../facts/setup/facts.zkey') }
-const keysVectors = JSON.parse(readFileSync(join(here, '../../keys/test/vectors.json'), 'utf8'))
+const keysVectors = JSON.parse(readFileSync(join(here, '../../old/keys/test/vectors.json'), 'utf8'))
 const seed = Uint8Array.from(Buffer.from(keysVectors.seed, 'hex'))
 const NAME = keysVectors.verifiers[0].name
 const OTHER_NAME = keysVectors.verifiers[1].name

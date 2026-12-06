@@ -1,6 +1,6 @@
 # escrows
 
-Part of [Forest's standard](../README.md).
+Part of [Forest's standard](../../README.md), under [payments](../README.md).
 
 ## What it is
 
