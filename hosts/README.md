@@ -362,7 +362,8 @@ const host = 'https://host.example'
 const main = await mainKey(newSeed(), 'tutoring/tutor')
 const folder = folderIdOf(main.publicKey) // the folder lives at its main key
 
-// The profile entry lists a laptop's access key, which can read and write; its note hands it folder key 1.
+// The profile entry lists a laptop's access key, which can read and write;
+// its note hands it folder key 1.
 const id = newAccessKeyId()
 const laptop = await accessKey(main.secret, id)
 const body = await giveNotes(main.secret, { hosts: [host], folderKey: 1, keys: [listKey(laptop, id, ['read', 'write'])] })

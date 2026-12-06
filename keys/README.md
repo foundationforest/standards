@@ -6,10 +6,10 @@ Part of [Forest's standard](../README.md).
 
 Everything a person's seed makes, on their own device: the id of each profile, the main key that
 speaks for it, the access keys that do its daily work, the keys that lock its folder and take its
-knocks, and the number each verifier knows the person by. Any app that follows it gets the same ids and keys from the same seed, so no one is tied to one
-app. It also fixes how keys sign and how things are locked, so that any app, host or index can check
-what any other made. This README is the standard; the library in `src/` follows it, and
-`test/vectors.json` pins its answers.
+knocks, and the number each verifier knows the person by. Any app that follows it gets the same ids
+and keys from the same seed, so no one is tied to one app. It also fixes how keys sign and how
+things are locked, so that any app, host or index can check what any other made. This README is
+the standard; the library in `src/` follows it, and `test/vectors.json` pins its answers.
 
 ## How it works
 
@@ -305,7 +305,7 @@ import { accessKey, check, checkMainKeyProof, lock, mainKey, mainKeyProof, newAc
 
 const setup = { wasm: 'proof/setup/main-key.wasm', zkey: 'proof/setup/main-key.zkey' } // from keys/
 const seed = newSeed()                                     // 32 random bytes, kept by the app
-const id = await profileId(seed, 'tutoring/tutor')         // the profile: what reviews and trust follow
+const id = await profileId(seed, 'tutoring/tutor')         // what reviews and trust follow
 const main = await mainKey(seed, 'tutoring/tutor')         // signs only the profile entry
 const proof = await mainKeyProof(seed, 'tutoring/tutor', main.publicKey, setup) // names that key
 await checkMainKeyProof(proof)                             // true, and proof.id is id

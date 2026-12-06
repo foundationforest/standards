@@ -1,6 +1,6 @@
 # standard
 
-> **The standard is being rebuilt, directory by directory, before launch.** [`keys/`](keys/README.md) is new, and is the standard from here on. [`folders/`](folders/README.md), [`proofs/`](proofs/README.md) and [`payments/escrows/`](payments/escrows/README.md) (the escrow, moved from `escrows/` unchanged) still describe the version the services run, on the keys now in [`old/keys/`](old/keys/README.md). So does everything below this note, which is rewritten last.
+> **The standard is being rebuilt, directory by directory, before launch.** [`keys/`](keys/README.md) and [`hosts/`](hosts/README.md), folders on the new keys, are new, and are the standard from here on. [`folders/`](folders/README.md), [`proofs/`](proofs/README.md) and [`payments/escrows/`](payments/escrows/README.md) (the escrow, moved from `escrows/` unchanged) still describe the version the services run, on the keys now in [`old/keys/`](old/keys/README.md). So does everything below this note, which is rewritten last.
 
 Forest lets people offer, deal with and review each other through profiles they own, with no platform in the middle. The standard is the one part everyone shares: the formats, recipes and checks that let any app, host, index or verifier work with any other. Everything else sits on top of it and can be replaced.
 
