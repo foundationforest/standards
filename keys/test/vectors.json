@@ -1,5 +1,5 @@
 {
-  "note": "Every value the recipe gives for the seed 00 01 … 1f. Hex, but ids (base58) and numbers (decimal). A value too long to read is given as its SHA-256. The main keys' and the access keys' signatures are on `message`; the access keys are the profile tutoring/tutor's.",
+  "note": "Every value the recipe gives for the seed 00 01 … 1f. Hex, but ids (base58) and numbers (decimal). A value too long to read is given as its SHA-256. The main keys' and the access keys' signatures are on `message`; the access keys, knock keys and folder keys are the profile tutoring/tutor's.",
   "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   "words": "abandon amount liar amount expire adjust cage candy arch gather drum bullet absurd math era live bid rhythm alien crouch range attend journey unaware",
   "proofSecret": "826e28e6aea0fc96284da66670b28f23eaaecc23bbc755b7d96c2c516a6051",
@@ -73,6 +73,28 @@
       "fullSignatureBytes": 4729,
       "fullSignatureSha256": "9bf50de6decedabe14226e7002ac8a4a636e317b4d681f8ae5c4846ba66c70b5",
       "smallSignature": "4ee2e59bc3aecaa1318c994ecd9f0c4c2ee16bae8f9cb60d0098803a7dffe507e71a020e27883b3607394cf39f542454fe909a85e98b48abba2cda7da9e5b01ac023ff075faf6d2e7716d4a019b7ac152e7a3d23e5709aed8e9d9bcab126ba72"
+    }
+  ],
+  "knockKeys": [
+    {
+      "count": 1,
+      "secret": "634458e96f1e17b3ddd1f2d117a2248b4a8eba4125f3c73405800e1c376f9e4c",
+      "encryptionSha256": "726cf68fdea9deefba58aaec061150c3ec1999811453ee8995ce90d854badce4"
+    },
+    {
+      "count": 2,
+      "secret": "f6a941d6f3fab20360f63604c57a132087f2c14c4c129e49bc91d0442ae91283",
+      "encryptionSha256": "ba70c2837f391ebe5c99cccff82eb8bcf3d89d730176c87bfa42851d1fc322ef"
+    }
+  ],
+  "folderKeys": [
+    {
+      "count": 1,
+      "key": "fa4ae5c2e02cc9ccbb76d2cc0c471e72b41e13375b6cb604c92c808656c6bd59"
+    },
+    {
+      "count": 2,
+      "key": "e714dc1520e89c0eba4dbc8aef471753cc88b8f243daa0be34b45b91a1b43cea"
     }
   ],
   "mainKeyProof": {

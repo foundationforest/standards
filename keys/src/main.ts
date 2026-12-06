@@ -20,7 +20,7 @@ export type MainKey = {
   fingerprint: Uint8Array
 }
 
-/** The main key the seed gives for a label. The empty label is the Profiles folder's. */
+/** The main key the seed gives for a label. The empty label gives one like any other. */
 export async function mainKey(seed: Uint8Array, label: string): Promise<MainKey> {
   assertBytes('seed', seed, SEED_LENGTH)
   const secret = await hkdf(seed, TEXT.main(label), 32)

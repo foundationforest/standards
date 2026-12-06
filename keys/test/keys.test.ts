@@ -23,8 +23,11 @@ import {
   checkSmall,
   exportWords,
   fingerprintOf,
+  folderKey,
   hkdf,
   importWords,
+  knockKey,
+  knockKeyFrom,
   lock,
   lockWith,
   mainKey,
@@ -237,6 +240,45 @@ test('an access key: one secret from the main key and its id, and three keys fro
   await assert.rejects(accessKeyFrom(new Uint8Array(31)), /32 bytes/)
 })
 
+test('a knock key and a folder key: each from the main key and a count, with no step between', async () => {
+  const mainSecret = hex.decode(tutor.mainSecret)
+  for (const v of vectors.knockKeys) {
+    const secret = derive(mainSecret, `knock/${v.count}`, 32)
+    const key = await knockKey(mainSecret, v.count)
+    assert.equal(TEXT.knock(v.count), `knock/${v.count}`)
+    assert.equal(hex.encode(key.secret), v.secret)
+    assert.deepEqual(key.secret, secret)
+    // The secret is the hybrid KEM's seed itself, made as an access key's `encrypt` bytes are.
+    assert.deepEqual(key.encryption, ml_kem1024_p384.keygen(secret).publicKey)
+    assert.equal(key.encryption.length, 1665)
+    assert.equal(hex.encode(sha256(key.encryption)), v.encryptionSha256)
+    assert.deepEqual((await knockKeyFrom(key.secret)).encryption, key.encryption, 'whoever holds the secret makes the key')
+  }
+  for (const v of vectors.folderKeys) {
+    assert.equal(TEXT.folder(v.count), `folder/${v.count}`)
+    assert.equal(hex.encode(await folderKey(mainSecret, v.count)), v.key)
+    assert.deepEqual(await folderKey(mainSecret, v.count), derive(mainSecret, `folder/${v.count}`, 32))
+  }
+  const all = [...vectors.knockKeys.map((k: { secret: string }) => k.secret), ...vectors.folderKeys.map((k: { key: string }) => k.key), ...vectors.accessKeys.map((k: { secret: string }) => k.secret)]
+  assert.equal(new Set(all).size, all.length, 'each its own')
+  assert.notDeepEqual(await folderKey(hex.decode(student.mainSecret), 1), hex.decode(vectors.folderKeys[0].key), 'another profile, another key')
+  for (const bad of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN]) {
+    await assert.rejects(knockKey(mainSecret, bad), /a count is a whole number from 1/)
+    await assert.rejects(folderKey(mainSecret, bad), /a count is a whole number from 1/)
+  }
+  await assert.rejects(knockKeyFrom(new Uint8Array(31)), /32 bytes/)
+  // open() takes a knock key as it takes an access key: one lock to both, each opens it.
+  const knock = await knockKey(mainSecret, 1)
+  const access = await accessKey(mainSecret, vectors.accessKeys[0].id)
+  const locked = await lock([knock.encryption, access.encryption], message)
+  assert.deepEqual(await open(knock, locked), message)
+  assert.deepEqual(await open(access, locked), message)
+  // And with a folder key: AES-256-GCM, opened by Node.
+  const key = await folderKey(mainSecret, 1)
+  const withKey = await lockWith(key, message)
+  assert.deepEqual(aesOpen(key, withKey.subarray(0, 12), withKey.subarray(12)), message)
+})
+
 test('a full signature: Composite ML-DSA with an empty context, both keys required', async () => {
   const mainSecret = hex.decode(tutor.mainSecret)
   const [a, b] = await Promise.all(vectors.accessKeys.map((v: { id: string }) => accessKey(mainSecret, v.id)))
@@ -332,7 +374,7 @@ test('locking to access keys: HPKE to each key, the content locked once', async 
   })
   assert.deepEqual(await open(a, locked), message)
   assert.deepEqual(await open(b, locked), message)
-  await assert.rejects(open(stranger, locked), /not locked to this access key/)
+  await assert.rejects(open(stranger, locked), /not locked to this key/)
   for (const at of [5, 1700, 2 + 2 * 1713 + 3, locked.length - 20, locked.length - 1]) {
     const changed = locked.slice()
     changed[at]! ^= 1
@@ -360,7 +402,7 @@ test('one locked thing opens to the same bytes for every key, or to nothing', as
   const crossed = one.slice()
   crossed.set(two.subarray(2 + 1713, 2 + 2 * 1713), 2 + 1713)
   assert.deepEqual(await open(a, crossed), utf8('for a'))
-  await assert.rejects(open(b, crossed), /not locked to this access key/, "the other key's SHA-256 is not the one written")
+  await assert.rejects(open(b, crossed), /not locked to this key/, "the other key's SHA-256 is not the one written")
 })
 
 test('the example in the README runs', async () => {

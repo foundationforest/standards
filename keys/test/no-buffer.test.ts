@@ -1,6 +1,6 @@
 // The library as a browser runs it: with no Buffer. Node's global is taken away before the library
 // loads; then a device derives a profile, proves its main key, signs with an access key and locks to
-// it, and a reader checks each.
+// it, to a knock key and with a folder key, and a reader checks each.
 
 import assert from 'node:assert/strict'
 import { dirname, join } from 'node:path'
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 // loads the dependencies' Node builds, where a browser's bundler takes their browser builds.
 const buffer = globalThis.Buffer
 Object.defineProperty(globalThis, 'Buffer', { configurable: true, get: () => (/\(node:|at node:|\/node_modules\//.test(new Error().stack?.split('\n')[2] ?? '') ? buffer : undefined) })
-const { accessKey, check, checkMain, checkMainKeyProof, checkSmall, exportWords, importWords, lock, lockWith, mainKey, mainKeyProof, newAccessKeyId, newKey, open, openWith, profileId, sign, signMain, signSmall, verifierNumber } = await import('../src/index.ts')
+const { accessKey, check, checkMain, checkMainKeyProof, checkSmall, exportWords, folderKey, importWords, knockKey, lock, lockWith, mainKey, mainKeyProof, newAccessKeyId, newKey, open, openWith, profileId, sign, signMain, signSmall, verifierNumber } = await import('../src/index.ts')
 
 const here = dirname(fileURLToPath(import.meta.url))
 const artifacts = { wasm: join(here, '../proof/setup/main-key.wasm'), zkey: join(here, '../proof/setup/main-key.zkey') }
@@ -38,4 +38,8 @@ test('with no Buffer: a device derives a profile, proves its main key, signs and
   assert.deepEqual(await open(key, await lock([key.encryption], bytes)), bytes)
   const shared = newKey()
   assert.deepEqual(await openWith(shared, await lockWith(shared, bytes)), bytes)
+  const knock = await knockKey(main.secret, 1)
+  assert.deepEqual(await open(knock, await lock([knock.encryption], bytes)), bytes)
+  const folder = await folderKey(main.secret, 1)
+  assert.deepEqual(await openWith(folder, await lockWith(folder, bytes)), bytes)
 })

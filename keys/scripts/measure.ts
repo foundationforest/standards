@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { cpus } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { accessKey, accessKeyFrom, check, checkMain, checkMainKeyProof, checkSmall, lock, lockWith, mainKey, mainKeyProof, newKey, open, openWith, profileId, sign, signMain, signSmall } from '../src/index.ts'
+import { accessKey, accessKeyFrom, check, checkMain, checkMainKeyProof, checkSmall, folderKey, knockKey, lock, lockWith, mainKey, mainKeyProof, newKey, open, openWith, profileId, sign, signMain, signSmall } from '../src/index.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const artifacts = { wasm: join(here, '../proof/setup/main-key.wasm'), zkey: join(here, '../proof/setup/main-key.zkey') }
@@ -45,6 +45,8 @@ const mainSignature = await median('the main key, signing', () => signMain(main,
 await median('the main key, checking', () => checkMain(main.publicKey, bytes, mainSignature))
 const key = await median('an access key, made from the main key', () => accessKey(main.secret, '000102030405060708090a0b0c0d0e0f'))
 await median('an access key, made from its secret', () => accessKeyFrom(key.secret))
+await median('a knock key, made from the main key', () => knockKey(main.secret, 1))
+await median('a folder key, made from the main key', () => folderKey(main.secret, 1))
 const full = await median('a full signature, signing', () => sign(key, bytes))
 await median('a full signature, checking', () => check(key.signing, bytes, full))
 const small = await median('a small signature, signing', () => signSmall(key, bytes))
