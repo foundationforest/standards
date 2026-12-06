@@ -5,8 +5,8 @@ Part of [Forest's standard](../README.md).
 ## What it is
 
 Everything a person's seed makes, on their own device: the id of each profile, the main key that
-speaks for it, the access keys that do its daily work, and the number each verifier knows the person
-by. Any app that follows it gets the same ids and keys from the same seed, so no one is tied to one
+speaks for it, the access keys that do its daily work, the keys that lock its folder and take its
+knocks, and the number each verifier knows the person by. Any app that follows it gets the same ids and keys from the same seed, so no one is tied to one
 app. It also fixes how keys sign and how things are locked, so that any app, host or index can check
 what any other made. This README is the standard; the library in `src/` follows it, and
 `test/vectors.json` pins its answers.
@@ -17,9 +17,12 @@ A profile is three things, each made from the one before it:
 
 | | What it is | Made from | Changes |
 |---|---|---|---|
-| **Profile id** | The profile itself. Its folder, its reviews and its conversations all point at the id | The seed and the profile's label | Never |
-| **Main key** | The one key that speaks for the profile. It signs the list of the profile's access keys, and nothing else | The seed and the label | Never |
+| **Profile id** | The profile itself: counting, reviews and trust follow it. Its profile entry states it | The seed and the profile's label | Never |
+| **Main key** | The one key that speaks for the profile, and where its folder lives. It signs the list of the profile's access keys, and nothing else | The seed and the label | Never |
 | **Access keys** | The keys that sign and open everything else | The main key's secret and a random id | Whenever the person wants |
+
+A folder that takes part in no market needs no profile id: it is a main key and its access keys
+([hosts](../hosts/README.md)).
 
 ### The seed
 
@@ -52,6 +55,8 @@ result gives its secret back.
 | The seed | `forest/main/<label>` | HKDF, 32 bytes | The main key's secret |
 | The main key's secret | `main` | HKDF, 96 bytes | The main key |
 | The main key's secret | `access/<id>` | HKDF, 32 bytes | An access key's secret: the access key as it is handed out |
+| The main key's secret | `knock/<n>` | HKDF, 32 bytes | A knock key's secret: the seed of its encryption key itself |
+| The main key's secret | `folder/<n>` | HKDF, 32 bytes | A folder key: a key to lock and open with |
 | An access key's secret | `sign`, `small` and `encrypt` | HKDF, 88, 56 and 32 bytes | Its three keys |
 
 - **The proof secret** keeps the seed out of every proof. It is 31 bytes so that, read big-endian,
@@ -64,9 +69,10 @@ result gives its secret back.
 - **A label** is any text, used exactly as given, so `Tutoring/Seller` and `tutoring/seller` are two
   profiles; the main way is the markets' `<market>/<role>`
   ([markets](https://github.com/foundationforest/markets)).
-- **The empty label**, `forest/profile/` alone, gives the id and keys of the Profiles folder, which
-  keeps what only the person needs, locked. No market's label is empty, so it is none of the
-  person's profiles.
+- **The empty label**, `forest/profile/` alone, gives an id and keys like any other label. No
+  market's label is empty, so they are none of the person's profiles. Anyone can keep a folder
+  there; the main way is the person's Profiles folder, which keeps what only the person needs,
+  locked.
 - **A verifier's name** is the text it publishes as its own, such as a domain, used exactly as
   given. The device sends its number once, and the verifier signs it without learning the seed; a
   verifier that changes its key changes no one's number.
@@ -95,7 +101,8 @@ Each profile has one main key: SLH-DSA-SHA2-256f (FIPS 205), a signature that re
 - **Its secret** is HKDF of the seed with `forest/main/<label>`, 32 bytes.
 - **The key** comes from HKDF of that secret with `main`, 96 bytes: `SK.seed`, `SK.prf` and
   `PK.seed` in that order, 32 bytes each, as FIPS 205's `slh_keygen_internal` takes them.
-- **Its public key** is 64 bytes, and its **fingerprint** is the SHA-256 of those bytes.
+- **Its public key** is 64 bytes, and its **fingerprint** is the SHA-256 of those bytes: the
+  folder id, where the profile's folder lives ([hosts](../hosts/README.md)).
 - **It signs one thing only:** the profile entry, which lists the profile's access keys. It signs
   the bytes as they are, with an empty context and no added randomness (FIPS 205's `slh_sign`, its
   deterministic variant), so the same bytes always get the same signature, 49,856 bytes long.
@@ -126,8 +133,10 @@ It checks three things:
 3. The fingerprint is part of the proof, so a proof made for one main key fails for any other.
 
 - **One main key per profile, for good.** A profile's main key is the one its main key proof names.
-  Hosts and readers hold a profile to the first main key they saw named for it and take no other,
-  so it never changes.
+  A host checks signatures and no proof: the main key proof is an entry of its own in the folder,
+  and only readers and indexes check it. An index is expected to hold a profile id to the first
+  folder that proved it, so a second folder claiming the same id gains nothing; the standard does
+  not yet say how.
 - **What the proof cannot say** is that the main key came from the seed: a person could name any
   key they hold. Their other devices could then not make it again.
 - **Who checks it:** anyone can, with the verification key here (`checkMainKeyProof`). The check
@@ -180,8 +189,8 @@ profile writes is signed by an access key.
   (FIPS 203) and a P-384 key joined as one, the KEM named MLKEM1024-P384 (Locking).
 - **Whoever holds one learns nothing else:** not the seed, the main key, or any other access key.
   The person's own devices can make each of them again from the seed and its id.
-- **What it may do,** and where the profile lists it, are the host's part of the standard. The
-  standard does not say which access key an app uses for itself.
+- **What it may do,** and where the profile lists it, are [hosts](../hosts/README.md)'s part of
+  the standard. The standard does not say which access key an app uses for itself.
 
 | | Public key | What it produces |
 |---|---|---|
@@ -236,7 +245,25 @@ profile writes is signed by an access key.
   for different keys; with the hash, it opens to the same bytes for every key, or to nothing.
 - **With a key.** Whoever holds a 32-byte key can lock and open with it (`lockWith`, `openWith`):
   AES-256-GCM with a random 12-byte nonce, written as the nonce, then the locked bytes and their
-  tag. A conversation and a folder's locked entries each have such a key.
+  tag. A conversation has such a key, and so do a folder's locked entries: a folder key (Knock keys
+  and folder keys).
+
+### Knock keys and folder keys
+
+Two more kinds of key come from the main key's secret, each by a count: 1, 2, 3 and so on, in
+decimal with no leading zeros. A new count makes a new key; an old one still opens what it opened.
+
+- **A knock key** is an encryption key. HKDF of the main key's secret with `knock/<n>`, 32 bytes,
+  is its secret: the seed of an MLKEM1024-P384 key itself, made as an access key's encryption key
+  is made from its `encrypt` bytes, with no step between (`knockKey`). Its public encryption key is
+  published; its secret is what is handed out, and whoever holds it makes the key (`knockKeyFrom`)
+  and opens what was locked to it (`open`).
+- **A folder key** is HKDF of the main key's secret with `folder/<n>`, 32 bytes: a key to lock and
+  open with (`folderKey`, `lockWith`, `openWith`).
+- **Why from the main key's secret:** the seed can always make them again, so no lost note (the
+  copy an access key is handed) locks a person out of their own folder, and two devices that move
+  to the same count get the same key.
+- How they are listed and handed out is [hosts](../hosts/README.md)'s.
 
 ### What it costs
 
@@ -247,6 +274,8 @@ of five after the first in a process. No phone was measured.
 |---|---|---|---|
 | The main key | about 11 ms | about 0.25 s | about 8 ms |
 | An access key | about 7 ms | | |
+| A knock key | about 2 ms | | |
+| A folder key | about 0.1 ms | | |
 | A full signature | | about 10 ms | about 7 ms |
 | A small signature | | about 1 ms | about 4 ms |
 | Locking to one access key | | about 7 ms | about 9 ms |
@@ -276,7 +305,7 @@ import { accessKey, check, checkMainKeyProof, lock, mainKey, mainKeyProof, newAc
 
 const setup = { wasm: 'proof/setup/main-key.wasm', zkey: 'proof/setup/main-key.zkey' } // from keys/
 const seed = newSeed()                                     // 32 random bytes, kept by the app
-const id = await profileId(seed, 'tutoring/tutor')         // the profile: what everything points at
+const id = await profileId(seed, 'tutoring/tutor')         // the profile: what reviews and trust follow
 const main = await mainKey(seed, 'tutoring/tutor')         // signs only the profile entry
 const proof = await mainKeyProof(seed, 'tutoring/tutor', main.publicKey, setup) // names that key
 await checkMainKeyProof(proof)                             // true, and proof.id is id
@@ -327,13 +356,13 @@ above.
 - No recovery: lose the seed, and every profile is gone; nobody else has them to reset.
 - No rotation: a leaked main key loses that profile for good, though it reaches no other profile.
 - The main key proof is not post-quantum, and its setup was made by one party, who could fake one
-  (The setup). Whoever can fake one can name a main key of their own for any profile, to every host
-  and reader that has not yet seen the profile's real one: a main key guards a profile only where
-  its first one is already known.
-- Nothing yet holds a profile to its first main key. Hosts will, and they are rebuilt after this
-  directory.
+  (The setup). Whoever can fake one can prove any profile id for a folder of their own, to every
+  index that has not yet seen the id proved by its real folder.
+- Nothing yet holds a profile id to the first folder that proved it: that is an index's, and the
+  standard does not yet say how.
 - Whoever learns the proof secret can tell which profiles are one person's, make proofs as them,
-  and name a main key of their own for any profile of theirs that no host has seen yet.
+  and prove a folder of their own for any profile of theirs, to every index that has not yet seen
+  its real folder.
 - A small signature can be faked by someone inside the same lock who has a quantum computer.
 - The KEM that locking uses has its number in HPKE's registry, but the document that defines it,
   draft-ietf-hpke-pq, is not final and can still change.
@@ -353,8 +382,8 @@ secret, so it makes proofs as the person. The only way out is a new seed and new
 **Why does a profile have an id and a main key, and not one key that is both?**
 They do different jobs with different math. The id has to be worked out inside a proof, so that a
 seed gets exactly one per label. The main key has to be the most cautious signature there is, and
-that kind is far too heavy to work out inside a proof. So the id is what everyone points at, and a
-proof names the key that speaks for it.
+that kind is far too heavy to work out inside a proof. So counting, reviews and trust follow the
+id, the folder lives at the main key, and a proof ties the two.
 
 **Why is an access key one secret, when it holds three keys?**
 So that handing one out is handing over 32 bytes, and no one has to agree on how to pack three

@@ -30,7 +30,7 @@ export function numberOf(secret: Uint8Array, text: string): bigint {
   return poseidon2([toNumber(secret), toNumber(textHash(text))])
 }
 
-/** The profile id the seed gives for a label, in base58. The empty label is the Profiles folder's. */
+/** The profile id the seed gives for a label, in base58. The empty label gives one like any other. */
 export async function profileId(seed: Uint8Array, label: string): Promise<string> {
   return base58.encode(profileIdBytesOf(await proofSecret(seed), label))
 }

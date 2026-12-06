@@ -13,7 +13,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 export const TEXT = {
   /** From the seed: the proof secret, the only secret a proof takes. */
   proof: 'forest/proof',
-  /** From the proof secret: a profile's id (SHA-256) and proof number (Poseidon). The empty label is the Profiles folder. */
+  /** From the proof secret: a profile's id (SHA-256) and proof number (Poseidon). The empty label gives one like any other. */
   profile: (label: string) => `forest/profile/${label}`,
   /** From the proof secret: the person's number at a verifier (Poseidon). */
   verifier: (name: string) => `forest/verifier/${name}`,
@@ -23,6 +23,10 @@ export const TEXT = {
   mainKey: 'main',
   /** From a main key's secret: an access key's secret. */
   access: (id: string) => `access/${id}`,
+  /** From a main key's secret: a knock key's secret, by its count. */
+  knock: (count: number) => `knock/${count}`,
+  /** From a main key's secret: a folder key, by its count. */
+  folder: (count: number) => `folder/${count}`,
   /** From an access key's secret: its signing key. */
   sign: 'sign',
   /** From an access key's secret: its small signing key. */

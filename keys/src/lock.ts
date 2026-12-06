@@ -4,7 +4,7 @@
 import { KEM_MLKEM1024_P384 } from '@panva/hpke-noble'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { AEAD_AES_256_GCM, CipherSuite, KDF_HKDF_SHA512 } from 'hpke'
-import { ENCRYPTION_KEY_LENGTH, type AccessKey } from './access.ts'
+import { ENCRYPTION_KEY_LENGTH } from './access.ts'
 import { assertBytes, concat, copy } from './recipe.ts'
 
 export const KEY_LENGTH = 32
@@ -62,11 +62,12 @@ export async function lock(encryptionKeys: Uint8Array[], bytes: Uint8Array): Pro
 }
 
 /**
- * Open what was locked to this access key. Each slot is tried in turn; the fresh key a slot gives
- * counts only if its SHA-256 is the one written, so one locked thing opens to the same bytes for
- * every key it was locked to. Not locked to this key, or anything changed: throws.
+ * Open what was locked to this key: an access key, or a knock key, by its private encryption key.
+ * Each slot is tried in turn; the fresh key a slot gives counts only if its SHA-256 is the one
+ * written, so one locked thing opens to the same bytes for every key it was locked to. Not locked
+ * to this key, or anything changed: throws.
  */
-export async function open(key: Pick<AccessKey, 'private'>, locked: Uint8Array): Promise<Uint8Array> {
+export async function open(key: { private: { encryption: Uint8Array } }, locked: Uint8Array): Promise<Uint8Array> {
   if (!(locked instanceof Uint8Array) || locked.length < 2) throw new Error('not something locked to access keys')
   const count = (locked[0]! << 8) | locked[1]!
   const body = 2 + count * SLOT_LENGTH
@@ -82,5 +83,5 @@ export async function open(key: Pick<AccessKey, 'private'>, locked: Uint8Array):
     }
     if (fresh.length === KEY_LENGTH && sha256(fresh).every((b, i) => b === check[i])) return openWith(fresh, locked.subarray(body + CHECK_LENGTH))
   }
-  throw new Error('not locked to this access key')
+  throw new Error('not locked to this key')
 }
