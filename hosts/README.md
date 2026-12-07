@@ -420,6 +420,21 @@ request's header. A flag, a list and a remove carry none.
 
 Every code in brackets is in `src/codes.ts` (`CODES`), for apps to import.
 
+The package does the checks below that need nothing a host chooses, each against the host as it
+stands (`Here`): its clock, its origin, and lookups into what it holds that answer at once, so a
+host checks and keeps in one synchronous step. Each gives the host's answer where it stops: a
+refusal, or `already here`.
+
+- `checkEntryIn`: Taking an entry in, steps 1 to 3, but the size, for an entry the host has read
+  (`readEntry`, what it throws answered with `refusal`). A host that limits sizes reads an entry
+  before its size step: by step 4, only then does it know whether it is a profile entry for a
+  folder it holds, no larger than the one it holds, which it takes whatever its size.
+- `checkKnockIn` (Taking a knock in, steps 1 to 5, but the size) and `checkKnocksRequest` (Listing
+  and removing knocks) take the bytes, and give back what they read: nothing about a knock's or a
+  request's size depends on what it says.
+
+Sizes, the host's own choice, and what it drops once it keeps are the host's.
+
 **Taking an entry in**, in this order, error code in brackets:
 
 1. No larger than the host takes [`size`]; then the checks of Entries, of the profile entry's
@@ -612,7 +627,16 @@ for (const row of (await listKnocks(host, listRequest(tutor.as, Date.now()))).ro
 
 The import path is `@foundationforest/hosts`, built to `dist/` with types; the keys are keys/'s.
 `readFolder` reads every host and lists any that failed in `failed`; every request goes through the
-caller's own `fetch` if given, and, given `redirect: 'error'`, refuses a host that redirects.
+caller's own `fetch` if given, and, given `redirect: 'error'`, refuses a host that redirects. A host
+reads a request's entries with `splitEntries` and its items or knocks with `splitUnits`, and frames
+a page's rows with `blocks`, all from the root.
+
+Two more import paths stay out of the root, so an app that imports the package takes neither:
+
+| Import path | What it gives | For |
+|---|---|---|
+| `@foundationforest/hosts/check` | `checkHost` (The host check) | any host, to check it answers the host API |
+| `@foundationforest/hosts/test-host` | `TestHost`, the test host: a host that keeps what it takes in memory, chooses nothing of its own and listens on loopback (`listen()` gives its URL); Node only | any service or app, to test against the standard's own host |
 
 ## Run it
 
@@ -630,10 +654,10 @@ npm run main-key-proof       # make test/main-key-proof.json again
 Node 22.18 or later. Built from existing pieces, unchanged: `@noble/hashes`, `@scure/base` and
 `canonicalize`, with keys/'s keys and locking.
 
-`test/` runs everything against a minimal in-memory host that chooses nothing of its own
-(`test/host.ts`), tries to break each promise, merges profile entries made apart, talks over two
-hosts, runs the host check against hosts that break the host API, and recomputes the vectors in
-`test/vectors.json` with a second implementation of each step.
+`test/` runs everything against the test host (`src/test-host.ts`), tries to break each promise,
+merges profile entries made apart, talks over two hosts, runs the host check against hosts that
+break the host API, recomputes the vectors in `test/vectors.json` with a second implementation of
+each step, and imports each export by the package's name, as an outside user does, from `dist/`.
 
 ## Promises
 

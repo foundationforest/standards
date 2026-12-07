@@ -1,8 +1,9 @@
-// The host check, run against the test host (host.ts): every check passes, and again with the same
-// seed. Against a host that charges to join or for every write, or takes only small entries, as the
-// host API lets a host choose, nothing fails, and given a seed whose folders it holds and the payment
-// it asks for, every check runs; so does one that answers a file read with a redirect a reader can
-// follow. Against hosts that break the host API, the check says which promise broke.
+// The host check, run against the test host (src/test-host.ts): every check passes, and again with
+// the same seed. Against a host that charges to join or for every write, or takes only small
+// entries, as the host API lets a host choose, nothing fails, and given a seed whose folders it holds
+// and the payment it asks for, every check runs; so does one that answers a file read with a
+// redirect a reader can follow. Against hosts that break the host API, the check says which promise
+// broke.
 
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -15,7 +16,7 @@ import { readKnocksRequest } from '../src/knocks.ts'
 import { keysOf } from '../src/profile.ts'
 import { splitUnits } from '../src/signed.ts'
 import { startHost } from './helpers.ts'
-import type { TestHost } from './host.ts'
+import type { TestHost } from '../src/test-host.ts'
 
 const statuses = (results: HostCheck[]) => results.map((r) => `${r.status}: ${r.name}${r.why ? `. ${r.why}` : ''}`)
 const failed = (results: HostCheck[]) => results.filter((r) => r.status === 'failed').map((r) => r.name)

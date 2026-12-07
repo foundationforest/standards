@@ -11,7 +11,7 @@ import { checkProfileBody, checkUpdate, keysOf } from '../src/profile.ts'
 import { endKey, mergeProfiles } from '../src/notes.ts'
 import { FOLDER, HOST, LAPTOP, MINUTE, PHONE, T0, asPhone, laptop, listed, listingBody, main, profile, profileBody } from './fixtures.ts'
 import { give, taken } from './helpers.ts'
-import { TestHost } from './host.ts'
+import { TestHost } from '../src/test-host.ts'
 
 const code = (f: () => unknown) => {
   try {

@@ -11,7 +11,7 @@ import { endKey } from '../src/notes.ts'
 import { viewFolder } from '../src/view.ts'
 import { FOLDER, HOST, HOST_B, LAPTOP, MINUTE, PHONE, T0, asLaptop, asPhone, laptop, listed, listingBody, main, profile, profileBody } from './fixtures.ts'
 import { Clock, give, startHost, taken } from './helpers.ts'
-import { TestHost } from './host.ts'
+import { TestHost } from '../src/test-host.ts'
 
 const host = (origin = HOST) => new TestHost({ now: () => T0 + MINUTE, origin })
 const ids = (es: Entry[]) => es.map((e) => e.id).sort()

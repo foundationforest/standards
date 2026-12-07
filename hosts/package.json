@@ -13,6 +13,14 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./check": {
+      "types": "./dist/check.d.ts",
+      "default": "./dist/check.js"
+    },
+    "./test-host": {
+      "types": "./dist/test-host.d.ts",
+      "default": "./dist/test-host.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

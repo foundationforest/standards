@@ -50,7 +50,8 @@ export { type NoteContents, endKey, giveNotes, listKey, listKnock, makeNote, mer
 export { type Ignored, type View, liveContent, viewFolder } from './view.ts'
 export { type Opened, lockFile, lockedEntry, openEntry, openFile } from './locked.ts'
 export { FILE_KEY, LOCKED_FILE_TYPE, MEDIA_TYPE, type FileName, type LockedFile, checkFiles, checkLockedFiles, fileOf, isMediaType, lockedFileName } from './files.ts'
-export { type Signed, readSigned, signText } from './signed.ts'
+export { type Signed, blocks, readSigned, signText, splitUnits } from './signed.ts'
+export { type Answer, type Here, checkEntryIn, checkKnockIn, checkKnocksRequest, refusal } from './intake.ts'
 export {
   type ConversationView,
   type IgnoredItem,
