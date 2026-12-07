@@ -14,8 +14,9 @@ export type SiteKey = AccessKey & {
 }
 
 /**
- * The key the seed gives for a site. The origin is taken only as `URL.origin` spells it (scheme,
- * lower-case host, a port only when not the default, no path), so one site never gets two keys.
+ * The key the seed gives for a site. The origin is taken only as the HTML Standard serializes it,
+ * which is what `URL.origin` gives (scheme, lower-case host, a port only when not the default, no
+ * path), so one site never gets two keys.
  */
 export async function siteKey(seed: Uint8Array, origin: string): Promise<SiteKey> {
   assertBytes('seed', seed, SEED_LENGTH)

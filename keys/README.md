@@ -276,8 +276,13 @@ by it allows, are the site's.
 - **Its secret** is HKDF of the seed with `forest/site/<origin>`, 32 bytes (`siteKey`). Its three
   keys come from that secret as an access key's do.
 - **Its id** is the SHA-256 of its signing key, in base58 (`siteKeyIdOf`).
-- **The origin** is spelled as `URL.origin` spells it: scheme, lower-case host, a port only when it
-  is not the default, no path. `siteKey` takes no other spelling, so one site never gets two keys.
+- **The origin** is spelled as the
+  [HTML Standard serializes an origin](https://html.spec.whatwg.org/#ascii-serialisation-of-an-origin),
+  for the [origin the URL Standard gives a URL](https://url.spec.whatwg.org/#concept-url-origin):
+  the scheme, `://`, the host as the URL Standard writes it (lower case, an internationalized name
+  in its `xn--` form), and a port only when it is not the scheme's default; no path. So an app in
+  any language spells it the same; in JavaScript, `URL.origin` gives it. `siteKey` takes no other
+  spelling, so one site never gets two keys.
 - **One per seed per site:** each origin is in its own text, so two sites cannot tell that two site
   keys are one person's.
 
@@ -381,6 +386,8 @@ above.
 - Whoever learns the proof secret can tell which profiles are one person's, make proofs as them,
   and prove a folder of their own for any profile of theirs, to every index that has not yet seen
   its real folder.
+- A site key is the person's, not a profile's: a site that sees it beside a profile, or beside two,
+  learns they belong together.
 - A small signature can be faked by someone inside the same lock who has a quantum computer.
 - The KEM that locking uses has its number in HPKE's registry, but the document that defines it,
   draft-ietf-hpke-pq, is not final and can still change.

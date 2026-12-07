@@ -301,7 +301,7 @@ test('a site key: from the seed and the origin, made as an access key is, named 
   const all = [...vectors.sites.map((k: { secret: string }) => k.secret), ...vectors.accessKeys.map((k: { secret: string }) => k.secret), ...vectors.knockKeys.map((k: { secret: string }) => k.secret), ...vectors.folderKeys.map((k: { key: string }) => k.key)]
   assert.equal(new Set(all).size, all.length, 'each its own')
   // The origin as URL.origin spells it, and nothing else: one site never gets two keys.
-  for (const bad of ['https://Host.example', 'https://host.example/', 'https://host.example/x', 'https://host.example:443', 'host.example', 'null', '']) {
+  for (const bad of ['https://Host.example', 'https://host.example/', 'https://host.example/x', 'https://host.example:443', 'https://bücher.example', 'host.example', 'null', '']) {
     await assert.rejects(siteKey(seed, bad), /a site is an origin/)
   }
   await assert.rejects(siteKey(seed.subarray(1), vectors.sites[0].origin), /32 bytes/)
