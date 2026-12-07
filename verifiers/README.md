@@ -133,7 +133,8 @@ one my proof secret gives for this label.*
   (`checkVerificationProof`). It gets `{ key, name }` when the proof holds; `{ unknownVersion }`
   for a version it does not know, so an app can say "update" and not "false"; and `null` for
   anything else. The entry carries no proof number, so a proof copied to another folder fails
-  there.
+  there. A profile is verified, for a reader, when an entry under `proof/verification/` holds for a
+  key that reader trusts.
 - `verificationProof` refuses a signature for another proof secret or name, and one its key did
   not sign, before proving anything.
 
@@ -159,7 +160,8 @@ the one my proof secret gives for this label; and I made this for this reader at
 
 - **Made for** is one number (`madeForOf`): the canonical JSON (RFC 8785) of `{ "time", "to" }`,
   its `textHash` read as a number. The time is in whole milliseconds since 1970; `to` is any text
-  the reader knows as itself. A proof checked for another reader or another time fails.
+  the reader knows as itself; the main way is the reader's folder id. A proof checked for another
+  reader or another time fails.
 - **The match number** is the same for every proof made from one signature, on one profile, for
   one made for, and different for any other. A proof shows up to eight facts; more go in several
   proofs made for one reader at one time, whose match numbers show they come from one signature.

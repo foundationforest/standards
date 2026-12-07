@@ -48,7 +48,7 @@ export type FactsProofBody = {
 /**
  * Whom a proof is made for, and when, as one number: keys/'s textHash of the canonical JSON of
  * `{ time, to }`, read as a number. The time is in whole milliseconds since 1970, the maker's own;
- * `to` is any text the reader knows as itself.
+ * `to` is any text the reader knows as itself; the main way is the reader's folder id.
  */
 export function madeForOf(time: number, to: string): bigint {
   if (!Number.isSafeInteger(time) || time < 0) throw new RangeError('a time is whole milliseconds, 0 to 2^53 - 1')
@@ -136,9 +136,9 @@ export async function factsProof(input: {
  * Does this facts proof hold, for the profile with this proof number and label, for this reader,
  * made no earlier than `oldest`: did its key sign the facts it shows, under its name, for the number
  * the same proof secret gives at that name? The proof number and label are what the sender's folder
- * shows (hosts/'s profileOf); `to` is whom the reader knows itself as. Gives the proof when it
- * holds, and the reader then decides whether it trusts its key; `{ unknownVersion }` for a version
- * this library does not know; null for anything else.
+ * shows (hosts/'s profileOf); `to` is any text the reader knows as itself; the main way is the
+ * reader's folder id. Gives the proof when it holds, and the reader then decides whether it trusts
+ * its key; `{ unknownVersion }` for a version this library does not know; null for anything else.
  */
 export async function checkFactsProof(input: {
   body: unknown
