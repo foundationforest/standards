@@ -31,26 +31,26 @@ const PINNED = new URL('./vectors.json', import.meta.url)
 type RandomParts = { note: string; locked: string; item: string; knock: string }
 
 /** The parts made at random, as pinned; or new ones, for a first run, each one not pinned yet. */
-async function randomParts(message: Signed, knocked: Signed): Promise<RandomParts> {
+async function randomParts(message: Signed, knocked: string): Promise<RandomParts> {
   const v = existsSync(PINNED) ? JSON.parse(readFileSync(PINNED, 'utf8')) : {}
   const folder1 = await folderKey(main.secret, 1)
   return {
     note: v.profileEntry?.note ?? (await makeNote(phone.encryption, { folderKeys: new Map([[1, folder1]]), knockKeys: new Map() })),
     locked: v.lockedEntry?.lockedHex ?? hex.encode(await lockWith(folder1, utf8(canonical({ body: { text: 'chapter 4' } })))),
-    item: v.conversation?.message.lockedHex ?? hex.encode(await lockWith(CONVERSATION_KEY, message.bytes)),
-    knock: v.conversation?.knock.lockedHex ?? hex.encode(await lock([(await knockKey(main.secret, 1)).encryption], knocked.bytes)),
+    item: v.conversation?.message?.lockedHex ?? hex.encode(await lockWith(CONVERSATION_KEY, message.bytes)),
+    knock: v.conversation?.knock?.lockedHex ?? hex.encode(await lock([(await knockKey(main.secret, 1)).encryption], utf8(knocked))),
   }
 }
 
 /**
- * The conversation's signed texts: a message from the phone, with a small signature, and the knock it
- * leaves at tutoring/tutor's own folder, with a full one. What the item and the knock lock.
+ * What the item and the knock lock: a message from the phone, signed text with a small signature, and
+ * the knock it leaves at tutoring/tutor's own folder, canonical text with no signature.
  */
 async function conversationTexts() {
   const address = await addressOf(CONVERSATION_KEY)
   const knockId = await knockIdOf(CONVERSATION_KEY, FOLDER)
   const message = signText({ v: 1, address, folder: FOLDER, key: PHONE, time: TIME, body: { text: 'see you at 5' } }, (bytes) => signSmall(phone, bytes))
-  const knocked = signText({ v: 1, to: FOLDER, knock: knockId, host: CONVERSATION_HOST, conversationKey: b64u.encode(CONVERSATION_KEY), folder: FOLDER, key: PHONE, time: TIME }, (bytes) => sign(phone, bytes))
+  const knocked = canonical({ v: 1, host: CONVERSATION_HOST, conversationKey: b64u.encode(CONVERSATION_KEY) })
   return { address, knockId, message, knocked }
 }
 
@@ -102,7 +102,7 @@ export async function vectors() {
       address: texts.address,
       knockId: texts.knockId,
       message: { text: item.text, inside: texts.message.text, signatureHex: hex.encode(texts.message.signature), lockedHex: random.item, bytesSha256: hex.encode(sha256(item.bytes)) },
-      knock: { text: knock.text, inside: texts.knocked.text, signatureSha256: hex.encode(sha256(texts.knocked.signature)), lockedHex: random.knock, bytesSha256: hex.encode(sha256(knock.bytes)) },
+      knock: { text: knock.text, inside: texts.knocked, lockedHex: random.knock, bytesSha256: hex.encode(sha256(knock.bytes)) },
     },
   }
 }

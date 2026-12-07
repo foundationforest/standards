@@ -51,8 +51,8 @@ test('with no Buffer, a conversation starts at a host, knocks its members, and o
     const pupil = profileEntry(other, await giveNotes(other.secret, { hosts: [h.url], knock: await listKnock(other.secret, 1), keys: [listed([...conversations], student, STUDENT)] }), now)
     await write([h.url], [tutor, pupil])
     const K = newKey()
-    await addItems(h.url, [await startItem(asPhone, K, [FOLDER, OTHER_FOLDER], now), await messageItem(asPhone, K, { text: 'hello' }, now)])
-    assert.ok((await knockMembers(asPhone, K, h.url, [tutor, pupil], now)).every((m) => m.outcomes[0]!.results[0]!.ok))
+    await addItems(h.url, [await startItem(asPhone, K, h.url, [FOLDER, OTHER_FOLDER], now), await messageItem(asPhone, K, { text: 'hello' }, now)])
+    assert.ok((await knockMembers(K, h.url, [tutor, pupil])).every((m) => m.outcomes[0]!.results[0]!.ok))
     const [row] = (await listKnocks(h.url, listRequest(asStudent, now))).rows
     assert.ok(row?.kind === 'knock')
     const { knockKeys } = await openNote(student, keysOf(pupil.fields.body).find((k) => k.id === STUDENT)!.note!)

@@ -13,8 +13,8 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { concat, hex, idBytesOf, readU32, utf8 } from './bytes.ts'
 import { CODES, type Code } from './codes.ts'
-import { type ConversationView, type Item, type ItemRow, type ProfileOf, checkWriter, readItem, viewConversation } from './conversations.ts'
-import { type Entry, type Writer, readEntry } from './entry.ts'
+import { type ConversationView, type Item, type ItemRow, type ProfileOf, readItem, viewConversation } from './conversations.ts'
+import { type Entry, readEntry } from './entry.ts'
 import { HostError, fail } from './fail.ts'
 import { fileOf } from './files.ts'
 import { type Flag, type Knock, type UnlockedKnock, flagsFor, knock, readKnock, unlockKnock } from './knocks.ts'
@@ -87,17 +87,17 @@ export async function raiseFlags(hosts: string[], flags: Flag[], how: Reach = {}
 export type MemberOutcome = { folder: string; outcomes: WriteOutcome[]; error?: string }
 
 /**
- * Knock every member, the writer's own folder included: from each member's current profile entry, a
+ * Knock every member, the starter's own folder included: from each member's current profile entry, a
  * knock locked to the knock key it lists, left at every host it names. A folder that takes no knocks
  * gets none (`closed`).
  */
-export async function knockMembers(writer: Writer, key: Uint8Array, host: string, profiles: Entry[], time: number, how: WriteHow = {}): Promise<MemberOutcome[]> {
+export async function knockMembers(key: Uint8Array, host: string, profiles: Entry[], how: WriteHow = {}): Promise<MemberOutcome[]> {
   return Promise.all(
     profiles.map(async (profile): Promise<MemberOutcome> => {
       const folder = profile.fields.folder
       let k: Knock
       try {
-        k = await knock(writer, key, host, profile, time)
+        k = await knock(key, host, profile)
       } catch (err) {
         if (!(err instanceof HostError)) throw err
         return { folder, outcomes: [], error: err.code }
@@ -402,21 +402,16 @@ export type OpenedKnock = UnlockedKnock & { view: ConversationView }
 /**
  * A knock from a folder's list, opened with the folder's knock secrets (a note's `knockKeys`), and the
  * conversation it leads to, read at the host the knock names. It counts when that conversation has a
- * start that counts, the folder it is for and its sender are both members, and its sender is checked
- * as an item's writer is (checkWriter, with a full signature) at the time the folder's host took the
- * knock. Throws HostError: `locked` where it does not open, or leads to no conversation with both in
- * it; `unlisted` or `signature` where its sender does not count.
+ * start that counts and names that host (viewConversation), and the start lists the folder the knock
+ * is for. Whoever locked it: the start says who started the conversation. Throws HostError `locked`
+ * where it does not open, or leads to no such conversation.
  */
-export async function openKnock(row: { time: number; knock: Knock }, knockKeys: Map<number, Uint8Array>, how: ReadHow & { profileOf: ProfileOf }): Promise<OpenedKnock> {
+export async function openKnock(row: { knock: Knock }, knockKeys: Map<number, Uint8Array>, how: ReadHow & { profileOf: ProfileOf }): Promise<OpenedKnock> {
   const unlocked = await unlockKnock(row.knock, knockKeys)
   const { rows } = await readItems(unlocked.fields.host, unlocked.address, how)
-  const view = await viewConversation(rows, unlocked.conversationKey, how.profileOf)
-  const { folder, to } = unlocked.fields
-  if (!view.start) fail('locked', 'the conversation it leads to has no start that counts')
-  if (!view.members.includes(to) || !view.members.includes(folder)) fail('locked', 'the folder it is for, or its sender, is not a member of the conversation it leads to')
-  const profile = view.profiles.has(folder) ? view.profiles.get(folder) : await how.profileOf(folder)
-  const why = checkWriter(unlocked.signed, profile, row.time, true)
-  if (why) fail(why, 'its sender does not count')
+  const view = await viewConversation(unlocked.fields.host, rows, unlocked.conversationKey, how.profileOf)
+  if (!view.start) fail('locked', 'the conversation it leads to has no start that counts at the host it names')
+  if (!view.members.includes(row.knock.fields.to)) fail('locked', 'the folder it is for is not a member of the conversation it leads to')
   return { ...unlocked, view }
 }
 

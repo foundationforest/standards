@@ -29,9 +29,9 @@ test('a conversation over two hosts: the start, knocks at every host, messages, 
 
   // The tutor starts at A, with both folders, and knocks both, at every host each folder names.
   const K = newKey()
-  const added = await addItems(a.url, [await startItem(asPhone, K, [FOLDER, OTHER_FOLDER], Date.now())])
+  const added = await addItems(a.url, [await startItem(asPhone, K, a.url, [FOLDER, OTHER_FOLDER], Date.now())])
   assert.deepEqual(added.results.map((r) => [r.ok, r.number]), [[true, 1]])
-  const knocked = await knockMembers(asPhone, K, a.url, [tutor, pupil], Date.now())
+  const knocked = await knockMembers(K, a.url, [tutor, pupil])
   assert.deepEqual(
     knocked.map((m) => [m.folder, m.outcomes.map((o) => [o.host, o.results[0]!.ok])]),
     [
@@ -49,7 +49,7 @@ test('a conversation over two hosts: the start, knocks at every host, messages, 
   const note = (pupil.fields.body!.keys as Array<{ note: string }>)[0]!.note
   const opened = await openKnock(row, (await openNote(student, note)).knockKeys, { profileOf })
   assert.equal(opened.fields.host, a.url)
-  assert.equal(opened.fields.folder, FOLDER)
+  assert.equal(opened.view.start?.opened.fields.folder, FOLDER, 'who started it is the start’s word')
   assert.deepEqual(opened.conversationKey, K)
   assert.deepEqual(opened.view.members, [FOLDER, OTHER_FOLDER])
   assert.equal(opened.view.items.length, 1)
@@ -68,7 +68,7 @@ test('a conversation over two hosts: the start, knocks at every host, messages, 
   const news = await readItems(a.url, await addressOf(K), { after: 1 })
   assert.deepEqual(news.rows.map((r) => r.number), [2])
   const all = await readItems(a.url, await addressOf(K))
-  const view = await viewConversation(all.rows, K, profileOf)
+  const view = await viewConversation(a.url, all.rows, K, profileOf)
   assert.deepEqual(view.items.map((r) => [r.number, r.opened.fields.folder]), [[1, FOLDER], [2, OTHER_FOLDER]])
   assert.equal(view.ignored.size, 0)
 

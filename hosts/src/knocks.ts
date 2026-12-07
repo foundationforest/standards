@@ -3,10 +3,13 @@
 //
 // A knock tells one member's folder a conversation is there. On the wire it is two blocks: its
 // outside text, `{ v, to, knock, count }`, all the folder's host reads, and its locked bytes, locked
-// (keys' lock) to the folder's knock key of that count: signed text, `{ v, to, knock, host,
-// conversationKey, folder, key, time }`, with a full signature. Its knock id is HKDF of the
-// conversation key with `knock/<folder id>` (conversations.ts), so every member works it out for every
-// other, and the folder's host cannot tell which conversation it is for.
+// (keys' lock) to the folder's knock key of that count: canonical text, `{ v, host, conversationKey }`,
+// with no signature. Its knock id is HKDF of the conversation key with `knock/<folder id>`
+// (conversations.ts), so every member works it out for every other, the folder's host cannot tell
+// which conversation it is for, and the key inside ties the outside's folder and knock id to it. A
+// knock counts only when the start it leads to counts, names the knock's host and lists the folder
+// (client.ts, openKnock): the start says who started the conversation, who is in it and where, so a
+// signature on the knock would prove nothing more.
 //
 // A flag says "news at this time": a request naming the folder and the knock id, unsigned, since
 // knowing the knock id is all it needs. A key with `read-conversations` lists the folder's knocks, and
@@ -14,8 +17,8 @@
 // `{ v, folder, key, time, request: "remove", knock }`.
 
 import { ENCRYPTION_KEY_LENGTH, KNOCK_SECRET_LENGTH, knockKeyFrom, lock, open, sign } from '@foundationforest/keys'
-import { b64u, bytesOf, idBytesOf, utf8 } from './bytes.ts'
-import { type Json, canonical } from './canonical.ts'
+import { b64u, bytesOf, fromUtf8, idBytesOf, utf8 } from './bytes.ts'
+import { type Json, canonical, parseCanonical } from './canonical.ts'
 import { addressOf, knockIdOf } from './conversations.ts'
 import { type Entry, KEY_ID, VERSION, type Writer, isDelete } from './entry.ts'
 import { fail } from './fail.ts'
@@ -26,15 +29,15 @@ import { type Signed, blocks, parseText, readBlocks, readSigned, signText } from
 export type KnockFields = { v: 1; to: string; knock: string; count: number }
 /** A knock as a host sees it: its outside fields and text, its locked bytes, and the knock on the wire. */
 export type Knock = { fields: KnockFields; text: string; locked: Uint8Array; bytes: Uint8Array }
-/** What a knock locks: the folder it is for, its knock id, the conversation's host and key, and who sent it, when. */
-export type KnockInside = { v: 1; to: string; knock: string; host: string; conversationKey: string; folder: string; key: string; time: number }
-/** A knock opened with the folder's knock secret of its count: its signed text, and the conversation it leads to. */
-export type UnlockedKnock = { fields: KnockInside; signed: Signed; conversationKey: Uint8Array; address: string }
+/** What a knock locks: the conversation's host and key. */
+export type KnockInside = { v: 1; host: string; conversationKey: string }
+/** A knock opened with the folder's knock secret of its count: what it locks, and the conversation it leads to. */
+export type UnlockedKnock = { fields: KnockInside; conversationKey: Uint8Array; address: string }
 
 const isObject = (v: unknown): v is { [key: string]: unknown } => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 1
 const OUTSIDE = ['v', 'to', 'knock', 'count']
-const INSIDE = ['v', 'to', 'knock', 'host', 'conversationKey', 'folder', 'key', 'time']
+const INSIDE = ['v', 'host', 'conversationKey']
 
 /** Every rule of a knock's outside text. Throws HostError. */
 export function checkKnockFields(value: unknown): asserts value is KnockFields {
@@ -56,48 +59,45 @@ export function readKnock(bytes: Uint8Array): Knock {
 }
 
 /**
- * A knock for a member's folder, from its current profile entry: locked to the knock key it lists, of
- * its count, and signed with a full signature. The same knock goes to every host the folder names.
- * Throws HostError `closed` where the profile entry lists no knock key with a public key.
+ * A knock for a member's folder, from its current profile entry: the conversation's host and key,
+ * locked to the knock key it lists, of its count. It names no sender and carries no signature: anyone
+ * who holds the conversation key may knock a member. The same knock goes to every host the folder
+ * names. Throws HostError `closed` where the profile entry lists no knock key with a public key.
  */
-export async function knock(writer: Writer, key: Uint8Array, host: string, profile: Entry, time: number): Promise<Knock> {
+export async function knock(key: Uint8Array, host: string, profile: Entry): Promise<Knock> {
   const to = profile.fields.folder
   const knockKey = isDelete(profile) ? null : knockOf(profile.fields.body)
   const publicKey = knockKey?.key === undefined ? null : bytesOf(knockKey.key, ENCRYPTION_KEY_LENGTH)
   if (!knockKey || !publicKey) fail('closed', 'the folder takes no knocks: its profile entry lists no knock key')
   if (normalizeOrigin(host) !== host) fail('shape', 'host is an origin')
-  const knockId = await knockIdOf(key, to)
-  const inside: { [key: string]: Json } = { v: VERSION, to, knock: knockId, host, conversationKey: b64u.encode(key), folder: writer.folder, key: writer.id, time }
-  const signed = signText(inside, (bytes) => sign(writer.key, bytes))
-  const fields: KnockFields = { v: VERSION, to, knock: knockId, count: knockKey.count }
+  const inside: KnockInside = { v: VERSION, host, conversationKey: b64u.encode(key) }
+  const fields: KnockFields = { v: VERSION, to, knock: await knockIdOf(key, to), count: knockKey.count }
   const text = canonical(fields)
-  const locked = await lock([publicKey], signed.bytes)
+  const locked = await lock([publicKey], utf8(canonical(inside)))
   return { fields, text, locked, bytes: blocks(utf8(text), locked) }
 }
 
 /**
- * A knock opened with the folder's knock secrets, by count (a note's `knockKeys`): signed text, for
- * this folder and knock id, whose knock id is the one its conversation key gives this folder. Its
- * sender is checked against the conversation (client.ts, openKnock). Throws HostError `locked`.
+ * A knock opened with the folder's knock secrets, by count (a note's `knockKeys`): canonical text,
+ * `{ v, host, conversationKey }`, whose key gives the knock id its outside names for the folder its
+ * outside names. Whether the conversation it leads to counts is openKnock's (client.ts). Throws
+ * HostError `locked`.
  */
 export async function unlockKnock(k: Knock, knockKeys: Map<number, Uint8Array>): Promise<UnlockedKnock> {
   const secret = knockKeys.get(k.fields.count)
   if (!secret || secret.length !== KNOCK_SECRET_LENGTH) fail('locked', `no knock secret ${k.fields.count} to open it with`)
-  let signed: Signed
+  let v: Json
   try {
-    signed = readSigned(await open(await knockKeyFrom(secret), k.locked))
+    v = parseCanonical(fromUtf8(await open(await knockKeyFrom(secret), k.locked)))
   } catch {
-    return fail('locked', 'the knock key does not open it, or what it holds is not signed text')
+    return fail('locked', 'the knock key does not open it, or what it holds is not canonical text')
   }
-  const v = signed.value
-  if (Object.keys(v).some((f) => !INSIDE.includes(f)) || v.v !== VERSION) fail('locked', 'a knock holds { v, to, knock, host, conversationKey, folder, key, time }')
-  if (v.to !== k.fields.to || v.knock !== k.fields.knock) fail('locked', 'it is for another folder or knock id than its outside says')
+  if (!isObject(v) || Object.keys(v).length !== INSIDE.length || Object.keys(v).some((f) => !INSIDE.includes(f)) || v.v !== VERSION) fail('locked', 'a knock holds { v, host, conversationKey }')
   const conversationKey = bytesOf(v.conversationKey, 32)
   if (!conversationKey) fail('locked', 'conversationKey is 32 bytes in base64url')
   if (typeof v.host !== 'string' || normalizeOrigin(v.host) !== v.host) fail('locked', 'host is an origin')
-  if (!idBytesOf(v.folder) || typeof v.key !== 'string' || !KEY_ID.test(v.key) || !Number.isSafeInteger(v.time) || (v.time as number) < 0) fail('locked', 'folder, key and time name who sent it, when')
   if ((await knockIdOf(conversationKey, k.fields.to)) !== k.fields.knock) fail('locked', 'its knock id is not the one its conversation key gives this folder')
-  return { fields: v as KnockInside, signed, conversationKey, address: await addressOf(conversationKey) }
+  return { fields: v as KnockInside, conversationKey, address: await addressOf(conversationKey) }
 }
 
 /** A flag: the folder and the knock id whose flag to raise. */

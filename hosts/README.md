@@ -260,9 +260,10 @@ A conversation is items added at one host, readable only with its key, which its
   its one secret: whoever holds it finds, reads and writes the conversation.
 - **The address**, where the host keeps it, is HKDF of the key with `address`, 32 bytes, in base58
   (`addressOf`). It opens nothing.
-- **The host** is one, the starter's choice, named in every knock: one host, since one order needs
-  one host to number it. It numbers the items it takes 1, 2, 3 and so on, with no gaps, and keeps
-  its own time with each, unsigned: that order is the conversation's. Items are only added.
+- **The host** is one, the starter's choice, named in the start and in every knock: one host, since
+  one order needs one host to number it. It numbers the items it takes 1, 2, 3 and so on, with no
+  gaps, and keeps its own time with each, unsigned: that order is the conversation's. Items are only
+  added.
 
 An item on the wire is two blocks, each its length in 4 bytes, big-endian, then its bytes:
 
@@ -272,14 +273,15 @@ An item on the wire is two blocks, each its length in 4 bytes, big-endian, then 
 | the locked bytes | `lockWith(conversation key, signed text)` ([keys](../keys/README.md#locking)) |
 
 - **Signed text** is framed as an entry with no locked bytes: the canonical text, an empty block,
-  and the signature, which covers the first two with their lengths. A knock's inside and the list
-  and remove requests (Knocks and flags) are signed text too. No two kinds share a set of fields,
-  and none has an entry's `path`, so a signature never passes for something else.
-- **The start** is the first item: `{ v, address, folder, key, time, members, continues? }`, with a
-  full signature. `folder` and `key` name the starter's folder and access key, and `time` is the
-  writer's, as in all signed text here. `members` are folder ids, each once, the starter's
-  included; they never change. `continues`, `{ host, conversationKey }`, names an earlier
-  conversation, and so hands it to every member listed.
+  and the signature, which covers the first two with their lengths. The list and remove requests
+  (Knocks and flags) are signed text too. No two kinds share a set of fields, and none has an
+  entry's `path`, so a signature never passes for something else.
+- **The start** is the first item: `{ v, address, host, folder, key, time, members, continues? }`,
+  with a full signature. `host` is the conversation's host; `folder` and `key` name the starter's
+  folder and access key, and `time` is the writer's, as in all signed text here. `members` are
+  folder ids, each once, the starter's included; they never change. `continues`,
+  `{ host, conversationKey }`, names an earlier conversation, and so hands it to every member
+  listed.
 - **A message** is `{ v, address, folder, key, time, body, files? }`: any body, the main way
   `{ "text": … }`, with a small signature ([keys](../keys/README.md#signatures)), since only those
   who hold the key write anything that opens; or with a full one, when it is meant to be shown
@@ -291,14 +293,15 @@ An item on the wire is two blocks, each its length in 4 bytes, big-endian, then 
 - Every signed text names the address, so an item moved to another conversation does not open
   there.
 
-**Which items count** (`viewConversation`), for a reader with the key and the items a host gave, in
-the host's order:
+**Which items count** (`viewConversation`), for a reader with the key and the items it read at a
+host, in the host's order:
 
 1. An item that does not open with the key, or holds anything but a start or a message naming this
    address and the files its outside names, counts for nothing [`locked`].
-2. The start is the first item that opens and is a start. It counts when its starter's key signed
-   it, by step 3, with a full signature; if it does not, nothing counts. Nothing before it counts,
-   nor a second start: the members are known only from it.
+2. The start is the first item that opens and is a start. It counts when it names the host the items
+   were read at, and its starter's key signed it, by step 3, with a full signature; if it does not,
+   nothing counts, so a copy of the conversation at another host counts for nothing. Nothing before
+   it counts, nor a second start: the members are known only from it.
 3. An item after it counts when its `folder` is a member, that folder's profile entry lists `key`
    with `write-conversations`, the host took the item at or before the key's `end`, and the
    signature checks. The host's time, since the writer's could be anything.
@@ -322,18 +325,19 @@ A knock on the wire is two blocks:
 | Block | What it holds |
 |---|---|
 | the outside text | `{ "v": 1, "to": <folder id>, "knock": <knock id>, "count": <knock key count> }`: all a host reads |
-| the locked bytes | `lock([the folder's knock key of that count], signed text)` ([keys](../keys/README.md#locking)) |
+| the locked bytes | `lock([the folder's knock key of that count], the inside)` ([keys](../keys/README.md#locking)) |
 
-- **Inside** is signed text, `{ v, to, knock, host, conversationKey, folder, key, time }`, with a
-  full signature, since anyone can lock to a knock key: the folder and knock id it is for, the
-  conversation's host and key, and who sent it.
+- **Inside** is canonical text, `{ v, host, conversationKey }`: the conversation's host and key, and
+  no signature. A knock counts only once the start it leads to counts, and the start, signed by its
+  starter, says who started the conversation, who is in it and at which host; a signature on the
+  knock would prove nothing more, and add about 4.7 KB to each. The outside's `to` and `knock` need
+  no copy inside: the knock id is the one the key gives the folder. Anyone who holds the key may
+  knock any member.
 - **Opening a knock** (`openKnock`) takes the knock secret of its count, from the note of a key with
-  `read-conversations` (Access keys). The inside's `to` and `knock` are the outside's, and the knock
-  id is the one its conversation key gives this folder, so a knock cannot lead to another
-  conversation than its id says. The reader then reads the conversation at the host the knock
-  names, and the knock counts only when the start counts, `to` and the sender's `folder` are
-  members, and the sender's key passes step 3 of Which items count, at the time the host took the
-  knock, with a full signature [`locked`].
+  `read-conversations` (Access keys). The knock id is the one its conversation key gives this
+  folder, so a knock cannot lead to another conversation than its id says. The reader then reads
+  the conversation at the host the knock names, and the knock counts only when the start counts
+  there (Which items count) and lists `to` [`locked`].
 - **A flag** is `{ "to": <folder id>, "knock": <knock id> }`, unsigned: knowing the knock id takes
   the conversation's key already, and a signature would show the folder's host who raised it. After
   adding an item, a member raises the flag on every member's knock, at every host each folder names
@@ -344,7 +348,7 @@ A knock on the wire is two blocks:
   way. The cursor is not signed, so one request serves every poll for ten minutes. The list gives
   the knocks after a cursor: a knock comes whole once, with its latest flag time; when its flag
   rises after that, it comes again as its knock id and flag time only, so news costs a poll 89
-  bytes a knock, not 7 KB. A read from the start gives every knock whole once.
+  bytes a knock, not 2 KB. A read from the start gives every knock whole once.
 - **Removing.** The same key removes a knock by a request it signs,
   `{ v, folder, key, time, request: "remove", knock }`. It closes the knock id at that host for
   good: no knock or flag with it is taken there again. Naming the request in what is signed keeps a
@@ -518,13 +522,13 @@ past the ones before, so the profile entry does not grow from run to run.
 
 ### What it costs
 
-Measured by `npm run measure` on Node 22.23, a 4-core Xeon at 2.10 GHz; sizes are on the wire.
+Measured by `npm run measure` on Node 22.23, a 4-core Xeon at 2.30 GHz; sizes are on the wire.
 
 | What | Size |
 |---|---|
 | The smallest entry (a delete) | 4,879 bytes |
 | A listing with a short body | 4,930 bytes |
-| A locked entry with a short body | 4,956 bytes |
+| A locked entry with a short body | 4,957 bytes |
 | The main key proof entry | 5,348 bytes |
 | The profile entry, one access key | 58,710 bytes |
 | The profile entry, two access keys | 67,238 bytes |
@@ -532,30 +536,30 @@ Measured by `npm run measure` on Node 22.23, a 4-core Xeon at 2.10 GHz; sizes ar
 | Each more ended key | 3,913 bytes |
 | A short message, small signature | 421 bytes |
 | The same message, full signature | 5,055 bytes |
-| The start, two members | 5,128 bytes |
-| A knock | 6,977 bytes |
+| The start, two members | 5,162 bytes |
+| A knock | 2,010 bytes |
 | A flag, in a request | 108 bytes |
 | A list request | 4,884 bytes |
 | A short message, as a row of a page | 458 bytes |
-| A knock, as a row of a list, whole | 7,003 bytes |
+| A knock, as a row of a list, whole | 2,036 bytes |
 | A flagged knock, as a row after that | 89 bytes |
 
 | Step | Time |
 |---|---|
-| Signing the profile entry | 327 ms |
-| Checking it | 10 ms |
-| Signing any other entry | 10 ms |
-| Checking it | 9 ms |
-| A view of a folder of 100 entries, every signature checked | 864 ms |
-| The profile id a folder shows, its proof checked | 43 ms |
-| Making a short message: a small signature, then locking | 1.3 ms |
-| Opening it and checking its signature | 4.3 ms |
-| Making it with a full signature | 7.6 ms |
-| Opening it and checking that | 9.1 ms |
-| Making a knock: a full signature, then locking to a knock key | 23 ms |
-| Opening a knock and checking its signature | 21 ms |
-| Signing a list request | 11 ms |
-| A view of a conversation of 100 items, every signature checked | 423 ms |
+| Signing the profile entry | 243 ms |
+| Checking it | 9.4 ms |
+| Signing any other entry | 6.7 ms |
+| Checking it | 7.7 ms |
+| A view of a folder of 100 entries, every signature checked | 699 ms |
+| The profile id a folder shows, its proof checked | 32 ms |
+| Making a short message: a small signature, then locking | 1.2 ms |
+| Opening it and checking its signature | 3.6 ms |
+| Making it with a full signature | 9.2 ms |
+| Opening it and checking that | 6.9 ms |
+| Making a knock: locking to a knock key | 7.1 ms |
+| Opening a knock | 11 ms |
+| Signing a list request | 9.4 ms |
+| A view of a conversation of 100 items, every signature checked | 355 ms |
 
 Public keys and notes are base64url in the text: as bytes beside it they would save 3.6% of a
 profile entry with one key and 6.3% with two, since the main key's 49,856-byte signature is most of
@@ -595,8 +599,8 @@ console.log(view.current.get('listing/maths')!.fields.body, (await openEntry(vie
 // The student starts a conversation at the host, writes in it, and knocks both members.
 const key = newKey()
 const members = [student.as.folder, tutor.as.folder]
-await addItems(host, [await startItem(student.as, key, members, Date.now()), await messageItem(student.as, key, { text: 'Thursday at 5?' }, Date.now())])
-await knockMembers(student.as, key, host, [student.entry, tutor.entry], Date.now())
+await addItems(host, [await startItem(student.as, key, host, members, Date.now()), await messageItem(student.as, key, { text: 'Thursday at 5?' }, Date.now())])
+await knockMembers(key, host, [student.entry, tutor.entry])
 
 // The tutor lists its knocks, opens the new one with its note, and reads the conversation.
 for (const row of (await listKnocks(host, listRequest(tutor.as, Date.now()))).rows) {
@@ -678,14 +682,17 @@ hosts, runs the host check against hosts that break the host API, and recomputes
 - A locked entry and a locked file show their size and when they came, never what they are.
 - A file is only as true as its hash: a host checks the hash and the size, never the type.
 - A host sees which folders each reader asks for.
-- Checking signatures in JavaScript is slow: about 9 ms an entry, so a busy host or index checks
+- Checking signatures in JavaScript is slow: about 8 ms an entry, so a busy host or index checks
   them in native code.
 - A conversation's host can tell who is in it and when they talk, from timing. It can never read or
   forge an item.
 - The order is the host's word: nobody signs its numbers and times.
-- Whoever holds a conversation's key reads and writes it: a member taken out, or the holder of an
-  ended key, can until the others continue in a new conversation, and can add items the host may
-  charge for.
+- Whoever holds a conversation's key reads and writes it, and knocks its members: a member taken
+  out, or the holder of an ended key, can until the others continue in a new conversation, and can
+  add items and knocks the host may charge for.
+- A host keeps the first knock with each id: whoever holds a conversation's key and knocks a member
+  first at a host, naming a host that does not hold the conversation, keeps that member from
+  finding it through that knock.
 - A folder's host sees when a knock arrives and when its flag rises.
 - A small signature can be faked by a member who has a quantum computer, so a message meant to
   stand outside the conversation takes a full one.

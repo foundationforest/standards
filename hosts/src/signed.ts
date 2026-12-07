@@ -1,12 +1,12 @@
 // Blocks, and signed text. Everything on the wire is blocks, each its length in 4 bytes, big-endian,
 // then its bytes: an entry is three, an item and a knock two, a row of a page three.
 //
-// Signed text is what an item and a knock hold inside their lock, and what a request to list or
-// remove a folder's knocks is. It is framed as an entry with no locked bytes: the canonical text, an
-// empty block, and the signature. So what is signed is what an entry with that text would sign
-// (signedBytes), and one reader parses both. No kind's fields are another's (an entry has `path`, an
-// item `address`, a knock `to`, a request `request`), so a signature made for one never passes for
-// another.
+// Signed text is what an item holds inside its lock, and what a request to list or remove a folder's
+// knocks is. It is framed as an entry with no locked bytes: the canonical text, an empty block, and
+// the signature. So what is signed is what an entry with that text would sign (signedBytes), and one
+// reader parses both. No kind's fields are another's (an entry has `path`, an item `address`, a
+// request `request`), so a signature made for one never passes for another. A knock's inside is
+// canonical text with no signature (knocks.ts).
 
 import { concat, fromUtf8, readU32, u32, utf8 } from './bytes.ts'
 import { type Json, canonical, parseCanonical } from './canonical.ts'
