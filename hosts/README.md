@@ -351,8 +351,8 @@ A knock on the wire is two blocks:
 
 ### What apps are expected to do
 
-- **Show a message** only when it counts (Which items count) and its member is verified; the
-  verifiers directory will say how a reader checks that.
+- **Show a message** only when it counts (Which items count) and its member is verified
+  ([verifiers](../verifiers/README.md#the-verification-proof)).
 - **Keep each member's profile entry checked:** read it again from its hosts, so a key ended since
   is held to its end and a knock goes to the knock key listed now, and keep the copy each message
   was checked against (`viewConversation` gives them, in `profiles`).
