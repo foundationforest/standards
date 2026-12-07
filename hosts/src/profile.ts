@@ -32,9 +32,9 @@ export type Right = (typeof RIGHTS)[number]
  */
 export type ListedKey = { id: string; signing: string; small: string; encryption?: string; note?: string; rights: string[]; end?: number }
 /** The knock key: its count, and its public encryption key while the folder takes knocks. */
-export type Knock = { count: number; key?: string }
+export type ListedKnock = { count: number; key?: string }
 /** A profile entry's body as an app writes it: the standard's fields, and a market's beside them. */
-export type ProfileBody = { hosts: string[]; label?: string; profileId?: string; knock?: Knock; folderKey?: number; start?: number; keys?: ListedKey[]; [field: string]: unknown }
+export type ProfileBody = { hosts: string[]; label?: string; profileId?: string; knock?: ListedKnock; folderKey?: number; start?: number; keys?: ListedKey[]; [field: string]: unknown }
 
 const KEY_ID = /^[0-9a-f]{32}$/
 const KEY_FIELDS = new Set(['id', 'signing', 'small', 'encryption', 'note', 'rights', 'end'])
@@ -129,9 +129,9 @@ export function folderKeyOf(body: Body | undefined): number {
 }
 
 /** The body's knock key, or null. */
-export function knockOf(body: Body | undefined): Knock | null {
+export function knockOf(body: Body | undefined): ListedKnock | null {
   const knock = body?.knock
-  return isObject(knock) && isCount(knock.count) ? (knock as Knock) : null
+  return isObject(knock) && isCount(knock.count) ? (knock as ListedKnock) : null
 }
 
 /**

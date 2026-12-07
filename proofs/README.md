@@ -26,10 +26,10 @@ Each needs the seed, so only the person's own device makes one.
   derives it, so a proof holds only for profiles of the seed behind it, and a second key for the
   same label has no proof.
 - No chain is touched: a profile shows its verifications, its reports proofs and its trust proofs in
-  its profile entry ([folders](../folders/README.md#proofs)), and whoever reads them checks them.
+  its profile entry ([folders](https://github.com/foundationforest/standards/blob/29323b2e9a105ea5b9630f5de24c861dbe399d67/folders/README.md#proofs)), and whoever reads them checks them.
   The entry takes any circuit's proofs, and a reader skips one it does not know: these three are
   ours, and anyone can add one. A facts proof goes to the one reader it is made for
-  ([folders](../folders/README.md#the-inbox)).
+  ([folders](https://github.com/foundationforest/standards/blob/29323b2e9a105ea5b9630f5de24c861dbe399d67/folders/README.md#the-inbox)).
 - All four are built with circom 2.2.3, the circuit language; Groth16, a kind of proof that is
   small and quick to check, on BN254; and the Poseidon and Merkle pieces of Semaphore, a
   zero-knowledge identity library.

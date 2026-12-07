@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [old/keys, hosts, folders, payments/escrows/solana/client]
+        package: [old/keys, hosts, payments/escrows/solana/client]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

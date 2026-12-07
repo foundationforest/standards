@@ -6,15 +6,20 @@
 // runs six times: the first run is dropped, since it loads and warms the code, and the median of the
 // other five is printed. "Raw" is what the same profile entry would weigh with its public keys and
 // notes as bytes beside the text instead of base64url in it: the text loses those values and their
-// quotes, and the bytes and a length for each go beside it.
+// quotes, and the bytes and a length for each go beside it. A conversation's numbers are for a
+// member whose profile entry lists one key with both conversation rights, and takes knocks.
 
 import { cpus } from 'node:os'
-import { accessKey, folderKey, mainKey, mainKeyProof, sign } from '@foundationforest/keys'
+import { accessKey, folderKey, knockKey, mainKey, mainKeyProof, newKey, sign } from '@foundationforest/keys'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { utf8 } from '../src/bytes.ts'
+import { canonical } from '../src/canonical.ts'
+import { type ItemRow, checkWriter, messageItem, openItem, readItem, startItem, viewConversation } from '../src/conversations.ts'
 import { type Body, type Entry, checkProfileSignature, checkSignedBy, entry, folderIdOf, profileEntry, readEntry } from '../src/entry.ts'
+import { flagsFor, knock, listRequest, readKnock, unlockKnock } from '../src/knocks.ts'
 import { lockedEntry } from '../src/locked.ts'
-import { endKey, giveNotes, listKey } from '../src/notes.ts'
+import { endKey, giveNotes, listKey, listKnock } from '../src/notes.ts'
 import { MAIN_KEY_PROOF_PATH, mainKeyProofBody, profileOf } from '../src/proofs.ts'
 import { viewFolder } from '../src/view.ts'
 
@@ -86,5 +91,42 @@ const p = profileEntry(main, { hosts: ['https://host-a.example'], label, profile
 // A fresh copy of each entry each run, so no signature check is remembered from the run before.
 await median('a view of a folder of 100 entries, from the wire', () => viewFolder(folder, [p, ...many].map((e) => readEntry(e.bytes)), T))
 await median('the profile id a folder shows, its proof checked', () => profileOf(viewFolder(folder, [p, proofEntry].map((e) => readEntry(e.bytes)), T)))
+
+// Conversations, knocks and flags.
+console.log('')
+const member = profileEntry(main, await giveNotes(main.secret, { hosts: ['https://host-a.example'], label, knock: (await listKnock(main.secret, 1)) as Body, keys: [listKey(keys[0]!, ids[0]!, ['write-conversations', 'read-conversations']) as Body] }), T)
+const otherFolder = folderIdOf((await mainKey(seed, 'tutoring/student')).publicKey)
+const K = newKey()
+const start = await startItem(writer, K, [folder, otherFolder], T)
+const short = await messageItem(writer, K, { text: 'see you at 5' }, T)
+const full = await messageItem(writer, K, { text: 'see you at 5' }, T, { full: true })
+const knocked = await knock(writer, K, 'https://host-a.example', member, T)
+const [flag] = await flagsFor(K, [folder])
+const list = listRequest(writer, T)
+/** A row of a page: the host's text, then two blocks, each with its 4-byte length. */
+const rowOf = (host: object, bytes: Uint8Array | null) => 4 + utf8(canonical(host as never)).length + (bytes ? bytes.length : 8)
+const size = (what: string, n: number) => console.log(`${what.padEnd(52)} ${String(n).padStart(8)} bytes`)
+size('a short message, small signature', short.bytes.length)
+size('the same message, full signature', full.bytes.length)
+size('the start, two members', start.bytes.length)
+size('a knock', knocked.bytes.length)
+size('a flag, as JSON in the request', utf8(JSON.stringify(flag)).length)
+size('a list request', list.bytes.length)
+size('a short message as a page row', rowOf({ number: 1, time: T }, short.bytes))
+size('a knock as a list row, whole', rowOf({ time: T }, knocked.bytes))
+size('a flagged knock as a list row, after that', rowOf({ knock: flag!.knock, flag: T }, null))
+console.log('')
+
+const knockSecrets = new Map([[1, (await knockKey(main.secret, 1)).secret]])
+await median('making a short message: small signature, locked', () => messageItem(writer, K, { text: 'see you at 5' }, T))
+await median('opening it and checking its small signature', async () => checkWriter((await openItem(readItem(short.bytes), K)).signed, member, T, false))
+await median('making it with a full signature', () => messageItem(writer, K, { text: 'see you at 5' }, T, { full: true }))
+await median('opening it and checking its full signature', async () => checkWriter((await openItem(readItem(full.bytes), K)).signed, member, T, false))
+await median('making a knock: full signature, locked to a knock key', () => knock(writer, K, 'https://host-a.example', member, T))
+await median('opening a knock and checking its signature', async () => checkWriter((await unlockKnock(readKnock(knocked.bytes), knockSecrets)).signed, member, T, true))
+await median('signing a list request', () => listRequest(writer, T))
+const messages = await Promise.all(Array.from({ length: 99 }, (_, i) => messageItem(writer, K, { text: String(i) }, T)))
+const rows: ItemRow[] = [start, ...messages].map((item, i) => ({ number: i + 1, time: T, item }))
+await median('a view of a conversation of 100 items, from the wire', () => viewConversation(rows.map((r) => ({ ...r, item: readItem(r.item.bytes) })), K, async () => member))
 await (globalThis as { curve_bn128?: { terminate(): Promise<void> } }).curve_bn128?.terminate()
 process.exit(0)

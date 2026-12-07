@@ -179,7 +179,7 @@ describe('the host API over HTTP', () => {
     const page = await readPage('https://liar.example', { folder: FOLDER, fetch: serving(concat(...good.map((e) => e.bytes), forged.bytes)) })
     assert.equal(page.entries.length, good.length + 1, 'it reads; its signature is checked in the view')
     assert.equal(viewFolder(FOLDER, page.entries, clock.now()).current.get('listing/maths')?.id, maths.id)
-    await assert.rejects(readPage('https://liar.example', { folder: FOLDER, fetch: serving(concat(maths.bytes, Uint8Array.of(0, 0, 0, 5, 1))) }), /ends inside an entry/)
+    await assert.rejects(readPage('https://liar.example', { folder: FOLDER, fetch: serving(concat(maths.bytes, Uint8Array.of(0, 0, 0, 5, 1))) }), /ends inside a row/)
     const v = await readFolder([h1.url, 'http://127.0.0.1:9'], FOLDER, clock.now())
     assert.deepEqual(v.failed.map((f) => f.host), ['http://127.0.0.1:9'])
     assert.equal(v.current.get('listing/maths')?.id, maths.id)
