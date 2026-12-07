@@ -32,7 +32,7 @@ directory. Anyone who knows it reads the folder, at the hosts its profile entry 
 | Path | What it holds | Written by |
 |---|---|---|
 | `profile` | the profile entry: hosts, label and profile id, keys (The profile entry) | the main key |
-| `proof/…` | proofs; the standard defines `proof/main-key` (Proofs) | an access key with `write` |
+| `proof/…` | proofs; the standard defines `proof/main-key` (Proofs) and `proof/verification/<key>`, one entry per verifier key ([verifiers](../verifiers/README.md#the-verification-proof)) | an access key with `write` |
 | any other | anything the writer chooses: a market's listings and reviews, an app's own entries | an access key with `write` |
 
 - A path is 1 to 4 segments separated by `/`, each `[a-z0-9][a-z0-9._-]{0,63}`, at most 256 bytes.
@@ -235,7 +235,9 @@ Any entry but a delete MAY name files, beside its body in its text:
 ### Proofs
 
 Proofs are entries at paths whose first segment is `proof`, written like any other. The standard
-defines one, the main key proof at `proof/main-key`:
+defines two: the verification proof at `proof/verification/<key>`, one entry per verifier key
+([verifiers](../verifiers/README.md#the-verification-proof)), and the main key proof at
+`proof/main-key`:
 
 ```
 { "proof": <256 bytes in base64url>, "proofNumber": <decimal text> }

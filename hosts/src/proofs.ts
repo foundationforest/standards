@@ -1,11 +1,12 @@
 // Proofs are entries, at paths whose first segment is `proof`, written by an access key with
-// `write` like any other. The standard defines one, the main key proof at `proof/main-key`:
+// `write` like any other. The main key proof is here, at `proof/main-key`:
 //
 //   body: { proof: <256 bytes in base64url>, proofNumber: <decimal text> }
 //
 // It shows that whoever holds the proof secret behind the profile id the profile entry states named
 // this folder's main key for it. A host checks no proof: a reader does, here, and so does an index.
-// Other paths under `proof/` are not defined yet, and a reader ignores what it does not know.
+// verifiers/ defines the verification proof, at `proof/verification/<key>`, one entry per verifier
+// key. A reader ignores a path under `proof/` it does not know.
 
 import { BN254_R, PROOF_LENGTH, TEXT, checkMainKeyProof, textHash, type MainKeyProof } from '@foundationforest/keys'
 import { b64u, bytesOf, idBytesOf } from './bytes.ts'
