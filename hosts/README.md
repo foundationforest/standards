@@ -364,6 +364,13 @@ A knock on the wire is two blocks:
   was checked against (`viewConversation` gives them, in `profiles`).
 - **Knock every member** when starting a conversation, and **raise every member's flag** after
   adding an item.
+- **Start a conversation with one other person at a host that person's profile entry names,** so a
+  reader rarely meets a host it doesn't use.
+- **Ask the person before following a knock to a host they don't use:** the sender chose that host,
+  and reading there shows it the reader's network address and when it read (Limits).
+- **On a server, follow a knock only to a public `https` origin,** one whose name leads to no
+  private, loopback or link-local address, so a knock cannot point the server inside its own
+  network.
 - **Continue** in a new conversation that points back (`continues`), to take someone out or to move
   host: the members and the host never change. A start that continues hands the earlier
   conversation to every member it lists; to add someone without the history, start without
@@ -718,6 +725,9 @@ each step, and imports each export by the package's name, as an outside user doe
   first at a host, naming a host that does not hold the conversation, keeps that member from
   finding it through that knock.
 - A folder's host sees when a knock arrives and when its flag rises.
+- Opening a knock makes the reader contact the host the knock names, which the sender chose: the
+  sender can learn the reader's network address and when it read, and a reader on a server can be
+  pointed at a private address.
 - A small signature can be faked by a member who has a quantum computer, so a message meant to
   stand outside the conversation takes a full one.
 - Nobody deletes a conversation through the host API.
