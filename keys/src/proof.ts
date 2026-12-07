@@ -36,7 +36,7 @@ export type MainKeyProof = {
 }
 
 /** snarkjs writes points as decimal strings in projective form; the trailing 1 is dropped. */
-type SnarkjsProof = {
+export type SnarkjsProof = {
   pi_a: [string, string, string]
   pi_b: [[string, string], [string, string], [string, string]]
   pi_c: [string, string, string]
@@ -88,7 +88,7 @@ export async function checkMainKeyProof(shown: MainKeyProof): Promise<boolean> {
  * A proof's three points whole, 256 bytes: eight 32-byte big-endian numbers in the order Ethereum's
  * and Solana's BN254 precompiles read, each G2 pair's imaginary part first.
  */
-function proofBytes(proof: SnarkjsProof): Uint8Array {
+export function proofBytes(proof: SnarkjsProof): Uint8Array {
   const { pi_a, pi_b, pi_c } = proof
   if (BigInt(pi_a[2]) !== 1n || BigInt(pi_c[2]) !== 1n || BigInt(pi_b[2][0]) !== 1n || BigInt(pi_b[2][1]) !== 0n) {
     throw new Error('a proof is three points as snarkjs writes them, each with its last coordinate 1')
@@ -99,7 +99,8 @@ function proofBytes(proof: SnarkjsProof): Uint8Array {
   return out
 }
 
-function proofFromBytes(bytes: Uint8Array): SnarkjsProof {
+/** A proof from its 256 bytes, as snarkjs takes it; a coordinate at or above BN254's base field is refused. */
+export function proofFromBytes(bytes: Uint8Array): SnarkjsProof {
   if (!(bytes instanceof Uint8Array) || bytes.length !== PROOF_LENGTH) throw new RangeError('a proof is 256 bytes')
   const n = Array.from({ length: 8 }, (_, i) => coordinate(toNumber(bytes.subarray(i * 32, i * 32 + 32))).toString()) as [string, string, string, string, string, string, string, string]
   return { pi_a: [n[0], n[1], '1'], pi_b: [[n[3], n[2]], [n[5], n[4]], ['1', '0']], pi_c: [n[6], n[7], '1'] }

@@ -23,3 +23,5 @@ export {
 export { KEY_LENGTH, SLOT_LENGTH, lock, lockWith, newKey, open, openWith } from './lock.ts'
 export { KNOCK_SECRET_LENGTH, folderKey, knockKey, knockKeyFrom, type KnockKey } from './counted.ts'
 export { BN254_R, PROOF_LENGTH, checkMainKeyProof, mainKeyProof, type Artifacts, type MainKeyProof } from './proof.ts'
+// A Groth16 proof as its 256 bytes, for any proof spelled the same way.
+export { BN254_P, proofBytes, proofFromBytes, type SnarkjsProof } from './proof.ts'
