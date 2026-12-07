@@ -7,15 +7,16 @@
 //
 // An item on the wire is two blocks: its outside text, `{ v, address, files? }`, which is all a host
 // reads, and its locked bytes, lockWith(the key, signed text). The signed text (signed.ts) is the
-// start, `{ v, address, folder, key, time, members, continues? }`, with a full signature, or a
+// start, `{ v, address, host, folder, key, time, members, continues? }`, with a full signature, or a
 // message, `{ v, address, folder, key, time, body, files? }`, with a small signature or a full one.
-// `folder` and `key` name who signed. The text names the address, so an item cannot be moved to
-// another conversation.
+// `folder` and `key` name who signed; the start's `host` is the one host the conversation is at. The
+// text names the address, so an item cannot be moved to another conversation.
 //
 // The host numbers each item and keeps the time it took it: that order is the conversation's, and that
 // time the host's word. A reader's view of a conversation (viewConversation) is the start, the first
-// item that opens and is a start, and every item a member's key with `write-conversations` signed,
-// taken by the host at or before that key's end.
+// item that opens and is a start, when it names the host the items were read from, and every item a
+// member's key with `write-conversations` signed, taken by the host at or before that key's end. A
+// copy at another host counts for nothing: its start names the first.
 
 import { SMALL_SIGNATURE_LENGTH, check, checkSmall, hkdf, lockWith, openWith, sign, signSmall } from '@foundationforest/keys'
 import { b64u, base58, bytesOf, idBytesOf, utf8 } from './bytes.ts'
@@ -70,8 +71,8 @@ export function readItem(bytes: Uint8Array): Item {
   return { fields: value, text, locked: new Uint8Array(locked), bytes: new Uint8Array(bytes) }
 }
 
-/** The start's fields: the members by folder id, the starter's included, and the conversation it continues, if any. */
-export type StartFields = { v: 1; address: string; folder: string; key: string; time: number; members: string[]; continues?: { host: string; conversationKey: string } }
+/** The start's fields: the conversation's host, the members by folder id, the starter's included, and the conversation it continues, if any. */
+export type StartFields = { v: 1; address: string; host: string; folder: string; key: string; time: number; members: string[]; continues?: { host: string; conversationKey: string } }
 /** A message's fields: any body, and the locked files it carries. */
 export type MessageFields = { v: 1; address: string; folder: string; key: string; time: number; body: Body; files?: LockedFile[] }
 /** An item opened: its kind, its fields, and its signed text. */
@@ -85,12 +86,12 @@ async function lockItem(key: Uint8Array, inside: { [key: string]: Json }, signWi
 }
 
 /**
- * The start: the first item, signed with a full signature. `members` are folder ids, the writer's
- * own included; `continues` names an earlier conversation, by its host and key, and hands it to every
- * member listed.
+ * The start: the first item, signed with a full signature. `host` is the one host the conversation is
+ * added at; `members` are folder ids, the writer's own included; `continues` names an earlier
+ * conversation, by its host and key, and hands it to every member listed.
  */
-export async function startItem(writer: Writer, key: Uint8Array, members: string[], time: number, continues?: { host: string; key: Uint8Array }): Promise<Item> {
-  const fields: { [key: string]: Json } = { v: VERSION, address: await addressOf(key), folder: writer.folder, key: writer.id, time, members: [...members] }
+export async function startItem(writer: Writer, key: Uint8Array, host: string, members: string[], time: number, continues?: { host: string; key: Uint8Array }): Promise<Item> {
+  const fields: { [key: string]: Json } = { v: VERSION, address: await addressOf(key), host, folder: writer.folder, key: writer.id, time, members: [...members] }
   if (continues) fields.continues = { host: continues.host, conversationKey: b64u.encode(continues.key) }
   checkInside(fields, fields.address as string, [])
   return lockItem(key, fields, (bytes) => sign(writer.key, bytes))
@@ -106,7 +107,7 @@ export async function messageItem(writer: Writer, key: Uint8Array, body: Body, t
   return lockItem(key, fields, (bytes) => (options.full ? sign(writer.key, bytes) : signSmall(writer.key, bytes)), options.files)
 }
 
-const START_FIELDS = new Set(['v', 'address', 'folder', 'key', 'time', 'members', 'continues'])
+const START_FIELDS = new Set(['v', 'address', 'host', 'folder', 'key', 'time', 'members', 'continues'])
 const MESSAGE_FIELDS = new Set(['v', 'address', 'folder', 'key', 'time', 'body', 'files'])
 
 /** Every rule of an item's signed text, for a conversation at `address` whose item names `outside` files. Throws HostError `locked`. */
@@ -119,6 +120,7 @@ function checkInside(value: { [key: string]: unknown }, address: string, outside
   if (typeof value.key !== 'string' || !KEY_ID.test(value.key)) fail('locked', "key is an access key's id")
   if (!Number.isSafeInteger(value.time) || (value.time as number) < 0) fail('locked', 'time is whole milliseconds since 1970')
   if (kind === 'start') {
+    if (typeof value.host !== 'string' || normalizeOrigin(value.host) !== value.host) fail('locked', 'host is an origin')
     const members = value.members
     if (!Array.isArray(members) || !members.length || !members.every((m) => idBytesOf(m))) fail('locked', 'members is a list of folder ids')
     if (new Set(members).size !== members.length) fail('locked', 'a member is listed once')
@@ -167,8 +169,8 @@ export async function openItem(item: Item, key: Uint8Array): Promise<OpenedItem>
   return { kind, fields: signed.value, signed } as OpenedItem
 }
 
-/** Why an item, or a knock, does not count. */
-export type IgnoredItem = 'locked' | 'start' | 'member' | 'unlisted' | 'signature'
+/** Why an item does not count. */
+export type IgnoredItem = 'locked' | 'start' | 'host' | 'member' | 'unlisted' | 'signature'
 
 /**
  * Whether signed text counts as its writer's: the profile entry given is its folder's, signed by its
@@ -195,7 +197,7 @@ export type ProfileOf = (folder: string) => Promise<Entry | null | undefined>
 
 export type ConversationView = {
   address: string
-  /** The start, when the first item that opens and is a start counts; else null, and nothing counts. */
+  /** The start, when the first item that opens and is a start counts and names the host; else null, and nothing counts. */
   start: (ItemRow & { opened: OpenedItem & { kind: 'start' } }) | null
   /** The members the start lists. */
   members: string[]
@@ -208,14 +210,15 @@ export type ConversationView = {
 }
 
 /**
- * A conversation as a reader takes it, from the rows it read and its key: the start is the first item,
- * in the host's order, that opens with the key and is a start, and counts only when its starter's key
- * signed it with a full signature (checkWriter); a second start counts for nothing, nor does anything
- * before the start. Then an item after it counts when its writer is a member and checkWriter passes
- * at the host's time. `profileOf` is asked once a folder.
+ * A conversation as a reader takes it, from the rows it read at `host` and its key: the start is the
+ * first item, in the host's order, that opens with the key and is a start, and counts only when it
+ * names that host and its starter's key signed it with a full signature (checkWriter); a second start
+ * counts for nothing, nor does anything before the start. Then an item after it counts when its writer
+ * is a member and checkWriter passes at the host's time. `profileOf` is asked once a folder.
  */
-export async function viewConversation(rows: ItemRow[], key: Uint8Array, profileOf: ProfileOf): Promise<ConversationView> {
+export async function viewConversation(host: string, rows: ItemRow[], key: Uint8Array, profileOf: ProfileOf): Promise<ConversationView> {
   const address = await addressOf(key)
+  const origin = normalizeOrigin(host)
   const ignored = new Map<number, IgnoredItem>()
   const profiles = new Map<string, Entry | null>()
   const profile = async (folder: string) => {
@@ -234,7 +237,8 @@ export async function viewConversation(rows: ItemRow[], key: Uint8Array, profile
   const view: ConversationView = { address, start: null, members: [], items: [], ignored, profiles }
   const first = opened.find((r) => r.opened.kind === 'start')
   if (first) {
-    const why = checkWriter(first.opened.signed, await profile(first.opened.fields.folder), first.time, true)
+    // A copy read at another host than the start names counts for nothing.
+    const why = (first.opened.fields as StartFields).host !== origin ? 'host' : checkWriter(first.opened.signed, await profile(first.opened.fields.folder), first.time, true)
     if (why) ignored.set(first.number, why)
     else {
       view.start = first as ConversationView['start']

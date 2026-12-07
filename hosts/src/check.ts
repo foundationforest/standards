@@ -198,7 +198,7 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
   let started = false
   const startConversation = async () => {
     if (started) return
-    await take('/v1/items', (await startItem(a.writer, conversation, [a.id, b.id], time())).bytes, 'a conversation’s start')
+    await take('/v1/items', (await startItem(a.writer, conversation, host, [a.id, b.id], time())).bytes, 'a conversation’s start')
     started = true
   }
 
@@ -325,7 +325,7 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
   await run('takes items, numbers each conversation’s from 1 in the order taken, takes the same item again, and serves them after a cursor', async () => {
     needsFolders()
     const address = await addressOf(conversation)
-    const first = await startItem(a.writer, conversation, [a.id, b.id], time())
+    const first = await startItem(a.writer, conversation, host, [a.id, b.id], time())
     const one = await take('/v1/items', first.bytes, 'a conversation’s start')
     started = true
     const reply = await messageItem(b.writer, conversation, { text: 'one' }, time())
@@ -339,7 +339,7 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
     expect(all.rows.every((r) => Math.abs(r.time - Date.now()) < MAX_FUTURE_MS), 'an item’s time is not when the host took it')
     const since = await readItems(host, address, { after: 1 })
     expect(since.rows.length === 1 && since.rows[0]!.number === 2 && since.cursor === 2, 'the read after number 1 did not serve item 2 alone')
-    const view = await viewConversation(all.rows, conversation, profileAt([host], Date.now()))
+    const view = await viewConversation(host, all.rows, conversation, profileAt([host], Date.now()))
     expect(view.start !== null && view.items.length === 2, 'the conversation’s items do not count for a reader: its start and its message')
   })
 
@@ -387,10 +387,10 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
     const count = knockCount(b)
     // Knocks for the profile entry the host holds, then for the same folder with no knock key.
     await profile(b, { ...b.body, knock: { count } }, 'a profile entry with a knock key’s count only')
-    await refuses('/v1/knocks', [[(await knock(a.writer, conversation, host, was, time())).bytes, 'closed', 'a knock for a folder whose profile entry lists no knock key']])
+    await refuses('/v1/knocks', [[(await knock(conversation, host, was)).bytes, 'closed', 'a knock for a folder whose profile entry lists no knock key']])
     await profile(b, { ...b.body, knock: (await listKnock(b.main.secret, count + 1)) as unknown as Json }, 'a profile entry moving to the next knock key')
-    const old = await knock(a.writer, conversation, host, was, time())
-    const good = await knock(a.writer, conversation, host, b.profile!, time())
+    const old = await knock(conversation, host, was)
+    const good = await knock(conversation, host, b.profile!)
     const text = (change: { [key: string]: Json }) => blocks(utf8(canonical({ ...(good.fields as unknown as { [key: string]: Json }), ...change })), good.locked)
     const unheld = profileEntry(nobody, { hosts: [host], knock: (await listKnock(nobody.secret, 1)) as unknown as Json }, time())
     await refuses('/v1/knocks', [
@@ -398,18 +398,18 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
       [text({ more: 1 }), 'shape', 'a knock with a field the standard does not name'],
       [text({ knock: 'x' }), 'shape', 'a knock with no knock id'],
       [text({ v: 2 }), 'version', 'a knock of v 2'],
-      [(await knock(a.writer, conversation, host, unheld, time())).bytes, 'elsewhere', 'a knock for a folder it does not hold'],
+      [(await knock(conversation, host, unheld)).bytes, 'elsewhere', 'a knock for a folder it does not hold'],
       [old.bytes, 'count', 'a knock locked to an older knock key'],
     ])
     await leave(good, 'a knock')
     left = good
-    const again = await send('/v1/knocks', (await knock(a.writer, conversation, host, b.profile!, time())).bytes)
+    const again = await send('/v1/knocks', (await knock(conversation, host, b.profile!)).bytes)
     expect(again.ok, `another knock with the same id: answered ${again.error}, not ok, as already here`)
     const page = await listKnocks(host, listRequest(b.writer, time()))
     const held = page.rows.find((r) => r.kind === 'knock' && r.knock.fields.knock === good.fields.knock)
     expect(held?.kind === 'knock' && hex.encode(held.knock.bytes) === hex.encode(good.bytes), 'the list did not serve the first knock with its id, whole')
     const opened = await openKnock(held, await knockKeys(b), { profileOf: profileAt([host], Date.now()) })
-    expect(opened.fields.folder === a.id && hex.encode(opened.conversationKey) === hex.encode(conversation), 'b’s key did not open the knock to a’s conversation')
+    expect(hex.encode(opened.conversationKey) === hex.encode(conversation), 'b’s key did not open the knock to a’s conversation')
   })
 
   await run('lists a folder’s knocks to a key with read-conversations, by a signed request, after a cursor, and refuses each other request with its code', async () => {
@@ -466,7 +466,7 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
     expect(res.status === 200 && answer.ok === true, `a remove request: answered ${res.status} ${answer.error ?? ''}`)
     const listed = await listKnocks(host, listRequest(b.writer, time()))
     expect(!listed.rows.some((r) => (r.kind === 'knock' ? r.knock.fields.knock : r.id) === id), 'the list still served the knock removed')
-    await refuses('/v1/knocks', [[(await knock(a.writer, conversation, host, b.profile!, time())).bytes, 'closed', 'a knock whose id was removed']])
+    await refuses('/v1/knocks', [[(await knock(conversation, host, b.profile!)).bytes, 'closed', 'a knock whose id was removed']])
     const closed = await flag(b.id, id)
     expect(!closed.ok && closed.error === 'closed', `a flag on a removed knock: answered ${closed.ok ? 'ok' : closed.error}, not closed`)
   })
@@ -475,13 +475,13 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
     needsFolders()
     // Another conversation: the shared one's knock id is closed at b.
     const other = newKey()
-    const before = await knock(a.writer, other, host, b.profile!, time())
+    const before = await knock(other, host, b.profile!)
     await leave(before, 'a knock')
     await start(b)
     const after = await listKnocks(host, listRequest(b.writer, time()))
     expect(!after.rows.some((r) => r.kind === 'knock' && r.knock.fields.knock === before.fields.knock), 'the list served a knock taken before the folder was deleted')
     // Dropped, not closed: the same id is taken again, at the new knock key.
-    const again = await knock(a.writer, other, host, b.profile!, time())
+    const again = await knock(other, host, b.profile!)
     await leave(again, 'a knock dropped by a delete, again')
     await profile(b, { ...b.body, start: time() }, 'a profile entry that starts the folder again')
     const kept = await listKnocks(host, listRequest(b.writer, time()))

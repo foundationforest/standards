@@ -192,10 +192,11 @@ test('an item: its outside text names the address; its locked bytes open by hand
   assert.equal(opened.signed.text, v.inside)
 })
 
-test('a knock: its outside text names the folder, the knock id and the count; its locked bytes open by hand with knock key 1 to signed text with a full signature, naming the conversation', async () => {
+test('a knock: its outside text names the folder, the knock id and the count; its locked bytes open by hand with knock key 1 to canonical text, no signature: the host and the conversation key, which gives the knock id', async () => {
   const v = V.conversation.knock
-  assert.deepEqual(JSON.parse(v.text), { count: 1, knock: V.conversation.knockId, to: V.folder, v: 1 })
-  assert.equal(canonicalJson(JSON.parse(v.text)), v.text)
+  const outside = JSON.parse(v.text)
+  assert.deepEqual(outside, { count: 1, knock: V.conversation.knockId, to: V.folder, v: 1 })
+  assert.equal(canonicalJson(outside), v.text)
   const locked = hex.decode(v.lockedHex)
   const bytes = join(length(utf8(v.text).length), utf8(v.text), length(locked.length), locked)
   assert.equal(hex.encode(sha256(bytes)), v.bytesSha256)
@@ -207,14 +208,13 @@ test('a knock: its outside text names the folder, the knock id and the count; it
   const { key, baseNonce } = keySchedule({ kem: 0x0051, kdf: 0x0003, aead: 0x0002, hash: 'sha512' }, shared, new Uint8Array(0))
   const fresh = aesOpen(key, baseNonce, slot.subarray(1665))
   assert.deepEqual(locked.subarray(2 + 1713, 2 + 1713 + 32), sha256(fresh))
-  const [text, empty, signature] = split(aesGcmOpen(fresh, locked.subarray(2 + 1713 + 32)), 3) as [Uint8Array, Uint8Array, Uint8Array]
-  assert.equal(new TextDecoder().decode(text), v.inside)
-  assert.equal(empty.length, 0)
-  assert.equal(hex.encode(sha256(signature)), v.signatureSha256)
-  const inside = JSON.parse(v.inside)
-  assert.equal(canonicalJson(inside), v.inside)
-  assert.deepEqual([inside.to, inside.knock, inside.host, inside.conversationKey], [V.folder, V.conversation.knockId, CONVERSATION_HOST, b64u.encode(hex.decode(V.conversation.keyHex))])
-  assert.equal(fullSignatureChecks(phone.signing, join(length(text.length), text, length(0)), signature), true)
+  const text = new TextDecoder().decode(aesGcmOpen(fresh, locked.subarray(2 + 1713 + 32)))
+  assert.equal(text, v.inside)
+  const inside = JSON.parse(text)
+  assert.equal(canonicalJson(inside), text)
+  assert.deepEqual(inside, { conversationKey: b64u.encode(hex.decode(V.conversation.keyHex)), host: CONVERSATION_HOST, v: 1 })
+  // The key inside gives the knock id outside, for the folder outside: nothing else ties the two.
+  assert.equal(base58.encode(derive(b64u.decode(inside.conversationKey), `knock/${outside.to}`, 32)), outside.knock)
   assert.equal(hex.encode((await knockKey(mainSecret, 1)).secret), KEYS.knockKeys[0].secret)
   const unlocked = await unlockKnock(readKnock(bytes), new Map([[1, secret]]))
   assert.equal(unlocked.address, V.conversation.address)
