@@ -1,0 +1,43 @@
+{
+  "name": "@foundationforest/verifiers",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What any verifier follows: its key on Baby Jubjub, the signature it makes for a person's number at it without learning who they are, a list of facts under that signature, and the two proofs a person's device makes from it: the verification proof, kept in a profile's folder, and the facts proof, made for one reader. Each proof's circuit, setup and check.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "fetch": "node scripts/fetch.ts",
+    "compile": "node scripts/compile.ts",
+    "measure": "node scripts/measure.ts",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@foundationforest/keys": "0.0.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@scure/base": "2.4.0",
+    "poseidon-lite": "0.3.0",
+    "snarkjs": "0.7.5"
+  },
+  "devDependencies": {
+    "@foundationforest/hosts": "0.0.0",
+    "@zk-kit/binary-merkle-root.circom": "2.0.0",
+    "@zk-kit/eddsa-poseidon": "1.0.4",
+    "circomlib": "2.0.5"
+  }
+}

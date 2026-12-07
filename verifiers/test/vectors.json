@@ -1,0 +1,53 @@
+{
+  "note": "A verifier key from 32 bytes of 01, its signature for keys/'s test person (seed 00 01 … 1f) at the name verifier-a.example with a facts list of fixed salts, that list's facts number, and a made-for number. Made by this library; signature.test.ts recomputes each, and checks the signature with zk-kit's EdDSA-Poseidon too.",
+  "verifierSecret": "0101010101010101010101010101010101010101010101010101010101010101",
+  "key": "5f59a63a9ed3dc0db2ca6e5f24445fdbd068f5c0d2e74749c7ea58831cb3072a",
+  "name": "verifier-a.example",
+  "factList": [
+    {
+      "name": "given name",
+      "value": "Ana",
+      "salt": "1111"
+    },
+    {
+      "name": "nationality",
+      "value": "ES",
+      "salt": "2222"
+    },
+    {
+      "name": "born",
+      "value": "1990-04-01",
+      "salt": "3333"
+    }
+  ],
+  "factsNumber": "9541916659851209835242437709825485404621608382757019305399510789744790556379",
+  "signature": {
+    "key": "5f59a63a9ed3dc0db2ca6e5f24445fdbd068f5c0d2e74749c7ea58831cb3072a",
+    "name": "verifier-a.example",
+    "number": "4566484064026493546542957899803285077611892417934554614689216104282370197228",
+    "facts": "9541916659851209835242437709825485404621608382757019305399510789744790556379",
+    "signature": "bqAG23BE0E90QmdtQ3n8Z_wescZAb7E4B8b3I0UVsgG4op-j8NKyGTVnM7X9b3mSRkbGpShlv31OwazgmYZ9Ag",
+    "factList": [
+      {
+        "name": "given name",
+        "value": "Ana",
+        "salt": "1111"
+      },
+      {
+        "name": "nationality",
+        "value": "ES",
+        "salt": "2222"
+      },
+      {
+        "name": "born",
+        "value": "1990-04-01",
+        "salt": "3333"
+      }
+    ]
+  },
+  "madeFor": {
+    "time": 1765108800000,
+    "to": "the reader",
+    "number": "360990767630390988876330115380985963672564588144976487454"
+  }
+}
