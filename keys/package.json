@@ -2,7 +2,7 @@
   "name": "@foundationforest/keys",
   "version": "0.0.0",
   "private": true,
-  "description": "Forest keys: a seed of 24 words, and what the recipe derives from it: the proof secret, each profile's id and proof number, the person's number at each verifier, one main key per label (SLH-DSA-SHA2-256f) and the access keys under it (ML-DSA-87 with ECDSA P-384, a P-384 key for small signatures, ML-KEM-1024 with P-384); full and small signatures; locking to access keys and with a key; and the main key proof, its circuit, setup and check.",
+  "description": "Forest keys: a seed of 24 words, and what the recipe derives from it: the proof secret, each profile's id and proof number, the person's number at each verifier, one main key per label (SLH-DSA-SHA2-256f) and the access keys under it (ML-DSA-87 with ECDSA P-384, a P-384 key for small signatures, ML-KEM-1024 with P-384); a key for each site, made as an access key is; full and small signatures; locking to access keys and with a key; and the main key proof, its circuit, setup and check.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {

@@ -6,10 +6,11 @@ Part of [Forest's standard](../README.md).
 
 Everything a person's seed makes, on their own device: the id of each profile, the main key that
 speaks for it, the access keys that do its daily work, the keys that lock its folder and take its
-knocks, and the number each verifier knows the person by. Any app that follows it gets the same ids
-and keys from the same seed, so no one is tied to one app. It also fixes how keys sign and how
-things are locked, so that any app, host or index can check what any other made. This README is
-the standard; the library in `src/` follows it, and `test/vectors.json` pins its answers.
+knocks, the number each verifier knows the person by, and a key for each site. Any app that
+follows it gets the same ids and keys from the same seed, so no one is tied to one app. It also
+fixes how keys sign and how things are locked, so that any app, host or index can check what any
+other made. This README is the standard; the library in `src/` follows it, and `test/vectors.json`
+pins its answers.
 
 ## How it works
 
@@ -53,6 +54,7 @@ result gives its secret back.
 | The proof secret | `forest/profile/<label>` | Poseidon | The profile's proof number |
 | The proof secret | `forest/verifier/<name>` | Poseidon | The person's number at that verifier |
 | The seed | `forest/main/<label>` | HKDF, 32 bytes | The main key's secret |
+| The seed | `forest/site/<origin>` | HKDF, 32 bytes | A site key's secret |
 | The main key's secret | `main` | HKDF, 96 bytes | The main key |
 | The main key's secret | `access/<id>` | HKDF, 32 bytes | An access key's secret: the access key as it is handed out |
 | The main key's secret | `knock/<n>` | HKDF, 32 bytes | A knock key's secret: the seed of its encryption key itself |
@@ -265,6 +267,20 @@ decimal with no leading zeros. A new count makes a new key; an old one still ope
   to the same count get the same key.
 - How they are listed and handed out is [hosts](../hosts/README.md)'s.
 
+### Site keys
+
+A site key is the key the seed gives for one site, a site being an origin, such as
+`https://host.example`. No profile lists it. What a site keeps under its id, and what a signature
+by it allows, are the site's.
+
+- **Its secret** is HKDF of the seed with `forest/site/<origin>`, 32 bytes (`siteKey`). Its three
+  keys come from that secret as an access key's do.
+- **Its id** is the SHA-256 of its signing key, in base58 (`siteKeyIdOf`).
+- **The origin** is spelled as `URL.origin` spells it: scheme, lower-case host, a port only when it
+  is not the default, no path. `siteKey` takes no other spelling, so one site never gets two keys.
+- **One per seed per site:** each origin is in its own text, so two sites cannot tell that two site
+  keys are one person's.
+
 ### What it costs
 
 Measured in Node 22.23 on a 4-core Intel Xeon at 2.30 GHz with `npm run measure`, each the median
@@ -301,7 +317,7 @@ The person decides what to do with their keys. An app that holds them should kno
 ## Use it
 
 ```ts
-import { accessKey, check, checkMainKeyProof, lock, mainKey, mainKeyProof, newAccessKeyId, newSeed, open, profileId, sign } from '@foundationforest/keys'
+import { accessKey, check, checkMainKeyProof, lock, mainKey, mainKeyProof, newAccessKeyId, newSeed, open, profileId, sign, siteKey } from '@foundationforest/keys'
 
 const setup = { wasm: 'proof/setup/main-key.wasm', zkey: 'proof/setup/main-key.zkey' } // from keys/
 const seed = newSeed()                                     // 32 random bytes, kept by the app
@@ -313,6 +329,7 @@ const key = await accessKey(main.secret, newAccessKeyId()) // key.secret goes to
 const bytes = new TextEncoder().encode('hello')
 check(key.signing, bytes, sign(key, bytes))                // true: a full signature
 await open(key, await lock([key.encryption], bytes))       // the bytes again
+const site = await siteKey(seed, 'https://host.example')   // site.id is what that site knows it by
 ```
 
 What is derived with HKDF is async, and so are locking and the proof; signing and checking are not.
@@ -339,9 +356,10 @@ above.
 - **The same seed gives the same ids and keys,** in any app, on any device, every time.
 - **A profile id never changes,** and a seed has one per label: no new key and no new proof gives
   it a second.
-- **Nothing ties two profiles together, or two verifiers** (Limits). Each id and key is made with
-  its own label's text, and each number with its verifier's own name, so one says nothing of
-  another, as long as no two verifiers share a name.
+- **Nothing ties two profiles together, or two verifiers, or one person's site keys at two sites**
+  (Limits). Each id and key is made with its own label's text, each number with its verifier's own
+  name, and each site key with its site's origin, so one says nothing of another, as long as no two
+  verifiers share a name.
 - **Nothing gives the seed back.** HKDF, SHA-256 and Poseidon are each one way, a proof takes only
   the proof secret, and whoever holds an access key learns nothing of the seed, the main key or any
   other key.

@@ -22,4 +22,5 @@ export {
 } from './access.ts'
 export { KEY_LENGTH, SLOT_LENGTH, lock, lockWith, newKey, open, openWith } from './lock.ts'
 export { KNOCK_SECRET_LENGTH, folderKey, knockKey, knockKeyFrom, type KnockKey } from './counted.ts'
+export { siteKey, siteKeyIdOf, type SiteKey } from './site.ts'
 export { BN254_R, PROOF_LENGTH, checkMainKeyProof, mainKeyProof, type Artifacts, type MainKeyProof } from './proof.ts'

@@ -19,6 +19,8 @@ export const TEXT = {
   verifier: (name: string) => `forest/verifier/${name}`,
   /** From the seed: a main key's secret. */
   main: (label: string) => `forest/main/${label}`,
+  /** From the seed: a site key's secret, by the site's origin. */
+  site: (origin: string) => `forest/site/${origin}`,
   /** From a main key's secret: the main key. */
   mainKey: 'main',
   /** From a main key's secret: an access key's secret. */

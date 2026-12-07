@@ -43,6 +43,8 @@ import {
   sign,
   signMain,
   signSmall,
+  siteKey,
+  siteKeyIdOf,
   textHash,
   verifierNumber,
 } from '../src/index.ts'
@@ -83,8 +85,9 @@ const representative = (bytes: Uint8Array) => join(utf8('CompositeAlgorithmSigna
 const LABEL = utf8('COMPSIG-MLDSA87-ECDSA-P384-SHA512')
 
 // An access key's parts, recomputed from the main key's secret and its id.
-function accessParts(mainSecret: Uint8Array, id: string) {
-  const secret = derive(mainSecret, `access/${id}`, 32)
+const accessParts = (mainSecret: Uint8Array, id: string) => partsOf(derive(mainSecret, `access/${id}`, 32))
+// The keys an access key's secret gives; a site key's secret gives them the same way.
+function partsOf(secret: Uint8Array) {
   const signBytes = derive(secret, 'sign', 88)
   const mlDsa = ml_dsa87.keygen(signBytes.subarray(0, 32))
   const ecdsa = p384(signBytes.subarray(32))
@@ -277,6 +280,32 @@ test('a knock key and a folder key: each from the main key and a count, with no 
   const key = await folderKey(mainSecret, 1)
   const withKey = await lockWith(key, message)
   assert.deepEqual(aesOpen(key, withKey.subarray(0, 12), withKey.subarray(12)), message)
+})
+
+test('a site key: from the seed and the origin, made as an access key is, named by its signing key', async () => {
+  for (const v of vectors.sites) {
+    const key = await siteKey(seed, v.origin)
+    const want = partsOf(derive(seed, `forest/site/${v.origin}`, 32))
+    assert.equal(TEXT.site(v.origin), `forest/site/${v.origin}`)
+    assert.equal(hex.encode(key.secret), v.secret)
+    assert.deepEqual(key.secret, want.secret)
+    assert.deepEqual([key.signing, key.small, key.encryption], [want.signing, want.small.publicKey, want.encryption])
+    assert.equal(hex.encode(sha256(key.signing)), v.signingSha256)
+    assert.equal(key.id, base58.encode(sha256(want.signing)), 'the SHA-256 of its signing key, in base58')
+    assert.equal(key.id, v.id)
+    assert.equal(siteKeyIdOf(key.signing), v.id)
+    assert.ok(check(key.signing, message, sign(key, message)), 'it signs as an access key does')
+  }
+  assert.notEqual(vectors.sites[0].id, vectors.sites[1].id, 'another site, another key')
+  assert.notEqual((await siteKey(otherSeed, vectors.sites[0].origin)).id, vectors.sites[0].id, 'another seed, another key')
+  const all = [...vectors.sites.map((k: { secret: string }) => k.secret), ...vectors.accessKeys.map((k: { secret: string }) => k.secret), ...vectors.knockKeys.map((k: { secret: string }) => k.secret), ...vectors.folderKeys.map((k: { key: string }) => k.key)]
+  assert.equal(new Set(all).size, all.length, 'each its own')
+  // The origin as URL.origin spells it, and nothing else: one site never gets two keys.
+  for (const bad of ['https://Host.example', 'https://host.example/', 'https://host.example/x', 'https://host.example:443', 'host.example', 'null', '']) {
+    await assert.rejects(siteKey(seed, bad), /a site is an origin/)
+  }
+  await assert.rejects(siteKey(seed.subarray(1), vectors.sites[0].origin), /32 bytes/)
+  assert.throws(() => siteKeyIdOf(new Uint8Array(2688)), /2689 bytes/)
 })
 
 test('a full signature: Composite ML-DSA with an empty context, both keys required', async () => {

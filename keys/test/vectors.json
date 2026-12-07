@@ -97,6 +97,20 @@
       "key": "e714dc1520e89c0eba4dbc8aef471753cc88b8f243daa0be34b45b91a1b43cea"
     }
   ],
+  "sites": [
+    {
+      "origin": "https://host.example",
+      "secret": "748ea22ce320e35b98681e182a6c0ca3d9acd3a1895e5c402ce7db259d0d0c34",
+      "signingSha256": "b5ca9d8fa470daaf38f73bc74bf0d1b69049bae46105730e5597a91228fae401",
+      "id": "DEdzGmd2knjWuMqNedf8RiTB2F5A8KNjUn2p1HeqbRF6"
+    },
+    {
+      "origin": "https://other.example:8443",
+      "secret": "5ae580acd62c800a4312b7d6c82faff2a350a238dc69003cc7db8c10afcf1076",
+      "signingSha256": "205c65649c83e4ef7bb0b3011a64c04e47443658221d260df961a85bf89f7555",
+      "id": "3BKmBxXWBy6Dqn4tuLV7zhrr7YbWzFEWb9ZeyaXhge3N"
+    }
+  ],
   "mainKeyProof": {
     "label": "tutoring/tutor",
     "publicNumbers": [
