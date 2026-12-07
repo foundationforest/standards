@@ -148,7 +148,8 @@ It checks three things:
   fingerprint each go in as two: their first 16 bytes and their last 16, read big-endian. In the
   circuit's order: the id's two, the proof number, the text's hash, the fingerprint's two.
 - **The proof itself** is 256 bytes: its three points whole, eight 32-byte big-endian numbers in
-  the order Ethereum's and Solana's BN254 precompiles read, each G2 pair's imaginary part first.
+  the order Ethereum's and Solana's BN254 precompiles read, each G2 pair's imaginary part first
+  (`proofBytes`, `proofFromBytes`). Each is below BN254's base field (`BN254_P`).
 
 ### The setup
 
