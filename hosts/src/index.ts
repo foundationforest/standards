@@ -32,8 +32,8 @@ export {
 export {
   MAX_HOSTS,
   RIGHTS,
-  type Knock,
   type ListedKey,
+  type ListedKnock,
   type ProfileBody,
   type Right,
   checkProfileBody,
@@ -46,10 +46,49 @@ export {
   normalizeOrigin,
   startOf,
 } from './profile.ts'
-export { type NoteContents, endKey, giveNotes, listKey, makeNote, mergeProfiles, openNote } from './notes.ts'
+export { type NoteContents, endKey, giveNotes, listKey, listKnock, makeNote, mergeProfiles, openNote } from './notes.ts'
 export { type Ignored, type View, liveContent, viewFolder } from './view.ts'
 export { type Opened, lockFile, lockedEntry, openEntry, openFile } from './locked.ts'
 export { FILE_KEY, LOCKED_FILE_TYPE, MEDIA_TYPE, type FileName, type LockedFile, checkFiles, checkLockedFiles, fileOf, isMediaType, lockedFileName } from './files.ts'
+export { type Signed, readSigned, signText } from './signed.ts'
+export {
+  type ConversationView,
+  type IgnoredItem,
+  type Item,
+  type ItemFields,
+  type ItemRow,
+  type MessageFields,
+  type OpenedItem,
+  type ProfileOf,
+  type StartFields,
+  addressOf,
+  checkItemFields,
+  checkWriter,
+  knockIdOf,
+  messageItem,
+  openItem,
+  readItem,
+  startItem,
+  viewConversation,
+} from './conversations.ts'
+export {
+  type Flag,
+  type Knock,
+  type KnockFields,
+  type KnockInside,
+  type KnocksRequestFields,
+  type UnlockedKnock,
+  REQUEST_WINDOW_MS,
+  checkFlag,
+  checkKnockFields,
+  flagsFor,
+  knock,
+  listRequest,
+  readKnock,
+  readKnocksRequest,
+  removeRequest,
+  unlockKnock,
+} from './knocks.ts'
 export { MAIN_KEY_PROOF_PATH, type ShownProfile, mainKeyProofBody, profileOf } from './proofs.ts'
 export {
   ENTRIES_TYPE,
@@ -57,7 +96,12 @@ export {
   MAX_FILE_READ,
   MAX_FILE_REDIRECTS,
   READ_TIMEOUT_MS,
-  type FileOutcome,
+  type ItemPage,
+  type KnockPage,
+  type KnockRow,
+  type MemberOutcome,
+  type OpenedKnock,
+  type Outcome,
   type Page,
   type Payment,
   type Reach,
@@ -66,11 +110,21 @@ export {
   type Result,
   type WriteHow,
   type WriteOutcome,
+  addItems,
   fetchFile,
+  flagMembers,
   getFile,
+  knockMembers,
+  leaveKnocks,
+  listKnocks,
+  openKnock,
+  profileAt,
+  raiseFlags,
   readAll,
   readFolder,
+  readItems,
   readPage,
+  removeKnock,
   upload,
   write,
 } from './client.ts'

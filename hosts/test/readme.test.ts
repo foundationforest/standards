@@ -22,5 +22,8 @@ test('the example in the README runs', async () => {
     console.log = log
     await host.close()
   }
-  assert.deepEqual(printed, [[{ about: 'calculus, 30 an hour' }, { text: 'chapter 4' }]])
+  assert.deepEqual(printed, [
+    [{ about: 'calculus, 30 an hour' }, { text: 'chapter 4' }],
+    [['the start', { text: 'Thursday at 5?' }]],
+  ])
 })

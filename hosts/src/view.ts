@@ -39,7 +39,8 @@ export type View = {
 const mainChecked = new WeakMap<Entry, boolean>()
 const accessChecked = new WeakMap<Entry, Map<string, boolean>>()
 
-function mainSigned(e: Entry): boolean {
+/** Whether the main key a profile entry names signed it, checked once per entry object. */
+export function mainSigned(e: Entry): boolean {
   let ok = mainChecked.get(e)
   if (ok === undefined) mainChecked.set(e, (ok = checkProfileSignature(e)))
   return ok

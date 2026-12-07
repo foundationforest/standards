@@ -19,6 +19,11 @@ export const FOLDER = folderIdOf(main.publicKey)
 export const other = await mainKey(new Uint8Array(32).fill(7), 'tutoring/student')
 export const OTHER_FOLDER = folderIdOf(other.publicKey)
 
+/** The student's one access key, and the student writing with it. */
+export const STUDENT = '5'.repeat(32)
+export const student = await accessKey(other.secret, STUDENT)
+export const asStudent: Writer = { folder: OTHER_FOLDER, id: STUDENT, key: student }
+
 /** keys/'s two pinned access keys of tutoring/tutor: a phone's and a laptop's. */
 export const [PHONE, LAPTOP] = KEYS.accessKeys.map((k: { id: string }) => k.id) as [string, string]
 export const phone = await accessKey(main.secret, PHONE)

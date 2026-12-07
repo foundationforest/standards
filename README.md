@@ -1,6 +1,6 @@
 # standard
 
-> **The standard is being rebuilt, directory by directory, before launch.** [`keys/`](keys/README.md) and [`hosts/`](hosts/README.md), folders on the new keys, are new, and are the standard from here on. [`folders/`](folders/README.md), [`proofs/`](proofs/README.md) and [`payments/escrows/`](payments/escrows/README.md) (the escrow, moved from `escrows/` unchanged) still describe the version the services run, on the keys now in [`old/keys/`](old/keys/README.md). So does everything below this note, which is rewritten last.
+> **The standard is being rebuilt, directory by directory, before launch.** [`keys/`](keys/README.md) and [`hosts/`](hosts/README.md), folders and conversations on the new keys, are new, and are the standard from here on. [`folders/`](https://github.com/foundationforest/standards/tree/29323b2e9a105ea5b9630f5de24c861dbe399d67/folders), which they replace, is gone from the repo; the link is its last version. [`proofs/`](proofs/README.md) and [`payments/escrows/`](payments/escrows/README.md) (the escrow, moved from `escrows/` unchanged) still describe the version the services run, on the keys now in [`old/keys/`](old/keys/README.md). So does everything below this note, which is rewritten last, its links to `folders/` included.
 
 Forest lets people offer, deal with and review each other through profiles they own, with no platform in the middle. The standard is the one part everyone shares: the formats, recipes and checks that let any app, host, index or verifier work with any other. Everything else sits on top of it and can be replaced.
 
@@ -48,9 +48,9 @@ From launch on, nothing here changes in place. A new version sits beside the old
 
 ## For builders
 
-- **To read Forest:** an index's JSON, such as [ours](https://index.forest.foundation/index.json), or a folder from any host, whose profile entry and proofs you check yourself: [folders/](folders/README.md).
-- **To run a host:** answer the host API, then run its check against your address: [folders/](folders/README.md#hosts).
-- **To build an app:** [keys/](keys/README.md), then [folders/](folders/README.md), then [proofs/](proofs/README.md).
+- **To read Forest:** an index's JSON, such as [ours](https://index.forest.foundation/index.json), or a folder from any host, whose profile entry and proofs you check yourself: [folders/](https://github.com/foundationforest/standards/blob/29323b2e9a105ea5b9630f5de24c861dbe399d67/folders/README.md).
+- **To run a host:** answer the host API, then run its check against your address: [folders/](https://github.com/foundationforest/standards/blob/29323b2e9a105ea5b9630f5de24c861dbe399d67/folders/README.md#hosts).
+- **To build an app:** [keys/](keys/README.md), then [folders/](https://github.com/foundationforest/standards/blob/29323b2e9a105ea5b9630f5de24c861dbe399d67/folders/README.md), then [proofs/](proofs/README.md).
 - **To act for someone:** use an access key their profile lists.
 
 Everything here is Apache-2.0 ([LICENSE](LICENSE)).

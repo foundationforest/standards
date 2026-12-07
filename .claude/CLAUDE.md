@@ -1,4 +1,5 @@
-This repo is `standard`: the standards every Forest app shares (keys, proofs, folders, escrows).
+This repo is `standard`: the standards every Forest app shares (keys, proofs, folders,
+conversations, escrows).
 Read `README.md` and the README of the directory you work in before any task.
 
 ## Words
@@ -6,11 +7,12 @@ Read `README.md` and the README of the directory you work in before any task.
 Use these words: seed, proof secret, derive, profile id, proof number, main key, main key proof,
 fingerprint, access key, signing key, small key, encryption key, public encryption key, full
 signature, small signature, profile, Profiles folder, profile entry, entry, folder, folder id,
-folder key, knock key, note, right, start time, address, label, scope, verifier, verified, number
-at a verifier, stamp, facts, fact, salt, verification, reports proof, trust proof, facts proof, made
-for, match number, check, host, host API, host check, service key, connector, private, locked (an
-entry, to a key), envelope, message, inbox, inbox entry, file, pay address, pay key, escrow,
-receipt, deal, index, fee payer, app, market, role, directory.
+folder key, knock key, note, right, start time, conversation, conversation key, start, item, knock,
+knock id, flag, address, label, scope, verifier, verified, number at a verifier, stamp, facts, fact,
+salt, verification, reports proof, trust proof, facts proof, made for, match number, check, host,
+host API, host check, service key, connector, private, locked (an entry, to a key), envelope,
+message, inbox, inbox entry, file, pay address, pay key, escrow, receipt, deal, index, fee payer,
+app, market, role, directory.
 Plain words, no em-dashes. The seed is a person's one secret, behind all their profiles, kept by
 their app; a profile is its profile id, its main key and its access keys; the proof secret is the
 only secret a proof takes; a stamp is the verifier's signature for your seed, kept private; a
@@ -23,9 +25,9 @@ anything in a folder. Markets name the kinds (listing, review, vouch, report).
   its own word stays (`SK.seed`, the seed of an ML-DSA-87 key).
 - Profile id, never "address", for a profile. Proof secret, never "seed's number". Number at a
   verifier, never "stamp number".
-- `old/`, `folders/` and `proofs/` keep the words of the version the services run (address for a
-  profile, seed's number, stamp number) until each is rebuilt. Carry none of them into new text.
-- Directory, never "folder", for `keys/`, `proofs/`, `folders/`, `payments/` and the rest of the
+- `old/` and `proofs/` keep the words of the version the services run (address for a profile,
+  seed's number, stamp number) until each is rebuilt. Carry none of them into new text.
+- Directory, never "folder", for `keys/`, `hosts/`, `proofs/`, `payments/` and the rest of the
   repo's tree: in Forest, a folder is a profile's.
 - Never "record" for what a folder holds (it is an entry), "signer" (a chain's transaction signer
   keeps the chain's word, in payments/escrows/), "permission", "inbox key" (it is the main key's
@@ -38,8 +40,7 @@ anything in a folder. Markets name the kinds (listing, review, vouch, report).
   payments/escrows/solana, for Solana's own accounts (a token account, the escrow's account).
 - In prose the foundation is the Forest Foundation; its registered name, Open Forest Foundation,
   stays only in legal text.
-- What time can link is said only where it is the reason (the Profiles folder, in folders/) or the
-  limit (README.md's Limits).
+- What time can link is said only where it is the reason or the limit (a README's Limits).
 - A string baked into a recipe or a circuit keeps its bytes even when its words are old: rename the
   code around it, never the string, and say why in a comment beside it.
 
@@ -66,13 +67,12 @@ What an app that holds keys should know: `keys/README.md`. Never copy it here.
 - Content shapes are never defined in this repo: what a listing, a review or a market holds is
   `foundationforest/markets`'s.
 - The repo is `keys/` (with its `proof/`), `hosts/`, `old/` (`keys/`), `proofs/` (`verification/`,
-  `reports/`, `trust/`, `facts/`), `folders/`, `payments/` (`escrows/`, with its `solana/`),
+  `reports/`, `trust/`, `facts/`), `payments/` (`escrows/`, with its `solana/`),
   `README.md` and `LICENSE`, with `.github/`, `.claude/CLAUDE.md`, and the npm workspace's
   `package.json`, `package-lock.json` and `tsconfig.base.json`. The README is the standard.
 - The standard is being rebuilt directory by directory. `keys/` and `hosts/` are new. `old/keys/`
-  is the keys the services run, kept only so `folders/` and `proofs/` work until each is rebuilt:
-  nothing new imports it. The repo README says at its top which directories are new, and is
-  rewritten last.
+  is the keys the services run, kept only so `proofs/` works until it is rebuilt: nothing new
+  imports it. The repo README says at its top which directories are new, and is rewritten last.
 - Keep the docs true in the same pull request: a change that makes a README wrong fixes it. A README
   says only what the code does. Devnet is named only inside payments/escrows/, and only where
   something is configured for it.
@@ -98,9 +98,9 @@ What an app that holds keys should know: `keys/README.md`. Never copy it here.
 - Run what `.github/workflows/checks.yml` runs before you push (Node 22.18 or later; Solana CLI
   4.2.2; circom 2.2.3); the commands are there. A test that skips fails CI: the summary must say
   `# skipped 0`. `npm ci` at the root installs every package, and `npm run build` there builds
-  old/keys, keys, hosts, proofs, folders and payments/escrows/solana/client to their `dist/`, in
-  that order, so each is built before a package that imports it. Then, in each package, `npm run
-  check` and `npm test`; in keys and proofs, `npm run fetch` and `npm run compile` first.
+  old/keys, keys, hosts, proofs and payments/escrows/solana/client to their `dist/`, in that order,
+  so each is built before a package that imports it. Then, in each package, `npm run check` and
+  `npm test`; in keys and proofs, `npm run fetch` and `npm run compile` first.
 
 The slower check, the escrow's fuzzer, runs nightly in CI; `payments/escrows/solana/README.md` says
 how to run it.

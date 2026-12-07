@@ -31,6 +31,11 @@ export const CODES = [
   // Hosts, taking a file in
   'unnamed',
   'hash',
+  // Hosts, taking a knock in
+  'closed',
+  'count',
+  // Hosts, raising a flag
+  'unknown',
 ] as const
 
 export type Code = (typeof CODES)[number]

@@ -20,7 +20,7 @@ import { b64u, bytesOf, fromUtf8, utf8 } from './bytes.ts'
 import { type Json, canonical, parseCanonical } from './canonical.ts'
 import { type Body, type Entry, isNewer } from './entry.ts'
 import { fail } from './fail.ts'
-import { type ListedKey, type ProfileBody, type Right, folderKeyOf, keysOf, knockOf, startOf } from './profile.ts'
+import { type ListedKey, type ListedKnock, type ProfileBody, type Right, folderKeyOf, keysOf, knockOf, startOf } from './profile.ts'
 
 /** What a note holds, by count: folder keys, and knock secrets. */
 export type NoteContents = { folderKeys: Map<number, Uint8Array>; knockKeys: Map<number, Uint8Array> }
@@ -91,9 +91,14 @@ export async function giveNotes(mainSecret: Uint8Array, written: Body | ProfileB
   return { ...body, ...(Array.isArray(body.keys) && { keys }) }
 }
 
-/** The next knock key, with its public encryption key: where a folder that takes knocks moves on to. */
+/** A knock key as a profile entry lists it while the folder takes knocks: its count and its public encryption key. */
+export async function listKnock(mainSecret: Uint8Array, count: number): Promise<ListedKnock> {
+  return { count, key: b64u.encode((await knockKey(mainSecret, count)).encryption) }
+}
+
+/** The next knock key: where a folder that takes knocks moves on to. */
 async function nextKnock(mainSecret: Uint8Array, count: number): Promise<Json> {
-  return { count: count + 1, key: b64u.encode((await knockKey(mainSecret, count + 1)).encryption) }
+  return listKnock(mainSecret, count + 1)
 }
 
 /**

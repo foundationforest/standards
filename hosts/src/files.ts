@@ -72,7 +72,7 @@ export function checkFiles(value: unknown, locked = false): asserts value is Fil
   for (const file of value as unknown[]) {
     if (!isObject(file) || Object.keys(file).some((f) => !FIELDS.includes(f))) fail('files', 'a file is { sha256, type, size } and nothing else')
     checkName(file)
-    if (locked && file.type !== LOCKED_FILE_TYPE) fail('files', `a locked entry names locked files only, each of type ${LOCKED_FILE_TYPE}`)
+    if (locked && file.type !== LOCKED_FILE_TYPE) fail('files', `a locked entry, or an item, names locked files only, each of type ${LOCKED_FILE_TYPE}`)
   }
 }
 

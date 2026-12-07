@@ -18,11 +18,14 @@
 
 import { sha256 } from '@noble/hashes/sha2.js'
 import { MAIN_PUBLIC_KEY_LENGTH, check, checkMain, fingerprintOf, sign, signMain, type AccessKey, type MainKey } from '@foundationforest/keys'
-import { b64u, base58, concat, fromUtf8, hex, idBytesOf, bytesOf, readU32, u32, utf8 } from './bytes.ts'
+import { b64u, base58, concat, fromUtf8, hex, idBytesOf, bytesOf, u32, utf8 } from './bytes.ts'
 import { type Json, canonical, checkValue, parseCanonical } from './canonical.ts'
 import { fail } from './fail.ts'
 import { type FileName, checkFiles } from './files.ts'
 import { type ProfileBody, checkProfileBody } from './profile.ts'
+import { readBlocks, signedBytes, splitUnits } from './signed.ts'
+
+export { signedBytes }
 
 export const VERSION = 1
 /** Hosts refuse, and readers hold back, entries dated further ahead than this. */
@@ -131,11 +134,6 @@ export function checkFields(value: unknown): asserts value is Fields {
   if (value.path === PROFILE_PATH && 'body' in value) checkProfileBody(value.body as Body, value.time as number)
 }
 
-/** What is signed: the text and the locked bytes, each with its length in front. */
-export function signedBytes(text: Uint8Array, locked: Uint8Array): Uint8Array {
-  return concat(u32(text.length), text, u32(locked.length), locked)
-}
-
 function entryOf(fields: Fields, text: string, locked: Uint8Array, signature: Uint8Array): Entry {
   const signed = signedBytes(utf8(text), locked)
   return { fields, text, locked, signature, signed, id: hex.encode(sha256(signed)), bytes: concat(signed, u32(signature.length), signature) }
@@ -188,17 +186,7 @@ export function checkSignedBy(e: Entry, signing: Uint8Array): boolean {
  * entry's three. Throws HostError `shape` where a length runs past the end.
  */
 export function splitEntries(bytes: Uint8Array): Uint8Array[] {
-  const out: Uint8Array[] = []
-  for (let at = 0; at < bytes.length; ) {
-    const start = at
-    for (let block = 0; block < 3; block++) {
-      if (at + 4 > bytes.length) fail('shape', 'an entry is three blocks, each with its length in front')
-      at += 4 + readU32(bytes, at)
-      if (at > bytes.length) fail('shape', 'a block runs past the end')
-    }
-    out.push(bytes.subarray(start, at))
-  }
-  return out
+  return splitUnits(bytes, 3)
 }
 
 /**
@@ -207,17 +195,7 @@ export function splitEntries(bytes: Uint8Array): Uint8Array[] {
  * where its key is known (checkProfileSignature, checkSignedBy, the view). Throws HostError.
  */
 export function readEntry(bytes: Uint8Array): Entry {
-  const blocks: Uint8Array[] = []
-  let at = 0
-  for (let block = 0; block < 3; block++) {
-    if (at + 4 > bytes.length) fail('shape', 'an entry is three blocks, each with its length in front')
-    const length = readU32(bytes, at)
-    if (at + 4 + length > bytes.length) fail('shape', 'a block runs past the end')
-    blocks.push(bytes.subarray(at + 4, at + 4 + length))
-    at += 4 + length
-  }
-  if (at !== bytes.length) fail('shape', 'bytes after the signature')
-  const [textBytes, locked, signature] = blocks as [Uint8Array, Uint8Array, Uint8Array]
+  const [textBytes, locked, signature] = readBlocks(bytes, 3) as [Uint8Array, Uint8Array, Uint8Array]
   let text: string
   let value: Json
   try {
@@ -229,6 +207,5 @@ export function readEntry(bytes: Uint8Array): Entry {
   checkFields(value)
   if ((value.locked !== undefined) !== locked.length > 0) fail('shape', 'a locked entry, and only one, carries locked bytes')
   if (signature.length === 0) fail('signature', 'no signature')
-  const e = entryOf(value, text, new Uint8Array(locked), new Uint8Array(signature))
-  return e
+  return entryOf(value, text, new Uint8Array(locked), new Uint8Array(signature))
 }

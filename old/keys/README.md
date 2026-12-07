@@ -58,7 +58,7 @@ hashed once: a label's **scope** is `keccak256("forest/profile/" ‖ label) >> 8
   pay key's text, so no label can spell another text.
 - **The empty label**, `forest/profile/` alone, gives the main key and encryption key of the
   Profiles folder, which keeps the person's stamps and backups, locked
-  ([folders](../../folders/README.md#the-profiles-folder)). No market's label is empty, so it is none
+  ([folders](https://github.com/foundationforest/standards/blob/29323b2e9a105ea5b9630f5de24c861dbe399d67/folders/README.md#the-profiles-folder)). No market's label is empty, so it is none
   of the person's profiles, and only the person's devices derive it.
 - **A verifier's name** is the text it publishes as its own, such as a domain, used exactly as
   given (`stampNumberOf`). The device sends its stamp number once, and the verifier signs it in the
@@ -89,7 +89,7 @@ Jubjub, which circomlib's `EdDSAPoseidonVerifier` checks inside a proof.
 - The message is one field element. Bytes are signed as their SHA-256, read big-endian, shifted
   right one byte (`signBytes`, `checkBytes`): fast on any bytes in every browser, and no proof
   checks an entry's signature. What a key signs is canonical JSON whose own fields say what it is,
-  so signatures carry no words ([folders](../../folders/README.md#entries)).
+  so signatures carry no words ([folders](https://github.com/foundationforest/standards/blob/29323b2e9a105ea5b9630f5de24c861dbe399d67/folders/README.md#entries)).
 - The nonce `r` is SHA-512 of the scalar and the message, each 32 bytes little-endian, read
   little-endian mod `l`: a message always gets the same signature, and no two share a nonce.
 - `R8 = r · Base8`, `hm = Poseidon(R8x, R8y, Ax, Ay, message)`, `S = r + 8 · hm · scalar mod l`. It
@@ -124,12 +124,12 @@ every other pay key (`payKey`, `payAddresses`).
   last 20 bytes of keccak256 of the uncompressed public key without its leading `04`, in EIP-55's
   mixed-case checksum, its one spelling: any other, all lower case included, is refused
   (`isEvmAddress`).
-- A profile entry's `pay` lists any of them ([folders](../../folders/README.md#the-profile-entry)).
+- A profile entry's `pay` lists any of them ([folders](https://github.com/foundationforest/standards/blob/29323b2e9a105ea5b9630f5de24c861dbe399d67/folders/README.md#the-profile-entry)).
 
 ### Access keys
 
 An access key is a key a profile hands out, to an AI app, a service or another person, and lists
-in its profile entry with what it can do ([folders](../../folders/README.md#access-keys)). It is 64
+in its profile entry with what it can do ([folders](https://github.com/foundationforest/standards/blob/29323b2e9a105ea5b9630f5de24c861dbe399d67/folders/README.md#access-keys)). It is 64
 random bytes from no seed (`newAccessKey`, `accessKey`): the first 32 make its signing key, as a
 service key's bytes do, and the last 32 its encryption key. Neither is derived from the other, and
 whoever holds it learns nothing of the seed or of any other key.
@@ -151,7 +151,7 @@ The person decides what to do with their keys. An app that holds them should kno
    way is a passkey, the device's own unlock, so there is no password to keep; anyone can use an OS
    keychain or a hardware key instead. The recipe is the same whichever is used. Anyone can open
    one seed from several passkeys: each further passkey's secret is a backup, a seed of its own
-   whose Profiles folder holds the first, locked ([folders](../../folders/README.md#the-seed-entry)).
+   whose Profiles folder holds the first, locked ([folders](https://github.com/foundationforest/standards/blob/29323b2e9a105ea5b9630f5de24c861dbe399d67/folders/README.md#the-seed-entry)).
    That copy of the seed sits on hosts, and whoever holds any one of the passkeys holds the seed.
 2. Access keys are made to be handed out. An AI app, a service or another person acts for a profile
    with an access key the profile lists, never with the seed or a main key.
