@@ -420,13 +420,20 @@ request's header. A flag, a list and a remove carry none.
 
 Every code in brackets is in `src/codes.ts` (`CODES`), for apps to import.
 
-The package does the checks below that need nothing a host chooses: `checkEntryIn` (Taking an entry
-in, steps 1 to 3, but the size), `checkKnockIn` (Taking a knock in, steps 1 to 5, but the size) and
-`checkKnocksRequest` (Listing and removing knocks). Each takes the bytes and the host as it stands
-(`Here`): its clock, its origin, and lookups into what it holds that answer at once, so a host
-checks and keeps in one synchronous step. Each gives back what it read, for the host to keep, or
-the host's answer: a refusal, or `already here`. Sizes, the host's own choice, and what it drops
-once it keeps are the host's.
+The package does the checks below that need nothing a host chooses, each against the host as it
+stands (`Here`): its clock, its origin, and lookups into what it holds that answer at once, so a
+host checks and keeps in one synchronous step. Each gives the host's answer where it stops: a
+refusal, or `already here`.
+
+- `checkEntryIn`: Taking an entry in, steps 1 to 3, but the size, for an entry the host has read
+  (`readEntry`, what it throws answered with `refusal`). A host that limits sizes reads an entry
+  before its size step: by step 4, only then does it know whether it is a profile entry for a
+  folder it holds, no larger than the one it holds, which it takes whatever its size.
+- `checkKnockIn` (Taking a knock in, steps 1 to 5, but the size) and `checkKnocksRequest` (Listing
+  and removing knocks) take the bytes, and give back what they read: nothing about a knock's or a
+  request's size depends on what it says.
+
+Sizes, the host's own choice, and what it drops once it keeps are the host's.
 
 **Taking an entry in**, in this order, error code in brackets:
 

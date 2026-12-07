@@ -1,15 +1,20 @@
 // The checks a host runs to take a write in (README.md, Hosts): Taking an entry in, steps 1 to 3,
 // Taking a knock in, steps 1 to 5, and Listing and removing knocks, in that order and with those
-// codes. Each takes the bytes of one entry, knock or request and the host as it stands (Here): its
-// clock, its origin, and what it holds, asked through lookups that answer at once, so a host checks
-// and stores in one synchronous step. Each gives back what it read, for the host to keep, or the
-// host's answer: a refusal, or `already here`. A host's sizes come before these checks and its own
-// choice after them: both are its own (What a host chooses). So is what it drops once it keeps.
+// codes. Each asks the host as it stands (Here): its clock, its origin, and what it holds, through
+// lookups that answer at once, so a host checks and keeps in one synchronous step. Each gives the
+// host's answer where it stops: a refusal, or `already here`.
+//
+// An entry comes already read (readEntry, what it throws answered with refusal): by step 4's MUST
+// NOT, a host that limits sizes reads an entry before its size step, since only then does it know
+// whether it is a profile entry for a folder it holds, no larger than the one it holds, which it
+// takes whatever its size. A knock and a request come as bytes, and go back read: nothing about
+// their size depends on what they say. A host's sizes come before these checks and its own choice
+// after them: both are its own (What a host chooses). So is what it drops once it keeps.
 
 import { check } from '@foundationforest/keys'
 import { bytesOf } from './bytes.ts'
 import type { Result } from './client.ts'
-import { type Entry, MAX_FUTURE_MS, PROFILE_PATH, checkProfileSignature, checkSignedBy, isNewer, readEntry } from './entry.ts'
+import { type Entry, MAX_FUTURE_MS, PROFILE_PATH, checkProfileSignature, checkSignedBy, isNewer } from './entry.ts'
 import { HostError } from './fail.ts'
 import { type Knock, type KnocksRequestFields, REQUEST_WINDOW_MS, readKnock, readKnocksRequest } from './knocks.ts'
 import { checkUpdate, hostsOf, keysOf, knockOf, startOf } from './profile.ts'
@@ -36,19 +41,13 @@ export type Here = {
   closed(folder: string, knock: string): boolean
 }
 
-/** A HostError as a host answers it, with the entry's id when it was read. */
+/** What a read or a check threw, as a host answers it: a HostError's code, or `invalid`, and its message; with the entry's id when it has one. */
 export const refusal = (err: unknown, id?: string): Answer => ({ ...(id && { id }), ok: false, error: err instanceof HostError ? err.code : 'invalid', message: (err as Error).message })
 
 const elsewhere = (profile: Entry | undefined) => (profile ? "the folder's profile entry here does not name this host" : 'no profile entry for this folder here')
 
-/** Taking an entry in, steps 1 (but its size) to 3: the entry, for the host's own choice, or the answer. */
-export function checkEntryIn(bytes: Uint8Array, here: Pick<Here, 'now' | 'origin' | 'profile' | 'holdsEntry' | 'entryAt'>): Entry | Answer {
-  let e: Entry
-  try {
-    e = readEntry(bytes)
-  } catch (err) {
-    return refusal(err)
-  }
+/** Taking an entry in, steps 1 (but the reading and the size) to 3, for an entry the host has read: the answer, or undefined when it goes on to the host's own choice. */
+export function checkEntryIn(e: Entry, here: Pick<Here, 'now' | 'origin' | 'profile' | 'holdsEntry' | 'entryAt'>): Answer | undefined {
   const refuse = (error: string, message: string): Answer => ({ id: e.id, ok: false, error, message })
   if (e.fields.time > here.now + MAX_FUTURE_MS) return refuse('future', 'dated more than ten minutes ahead')
   if (here.holdsEntry(e.id)) return { id: e.id, ok: true, message: 'already here' }
@@ -64,7 +63,7 @@ export function checkEntryIn(bytes: Uint8Array, here: Pick<Here, 'now' | 'origin
         return refusal(err, e.id)
       }
     }
-    return e
+    return undefined
   }
   const body = profile?.fields.body
   if (!profile || !hostsOf(body).includes(here.origin)) return refuse('elsewhere', elsewhere(profile))
@@ -74,7 +73,7 @@ export function checkEntryIn(bytes: Uint8Array, here: Pick<Here, 'now' | 'origin
   if (e.fields.time < startOf(body)) return refuse('older', 'dated before the folder started again')
   const held = here.entryAt(folder, path)
   if (held && !isNewer(e, held)) return refuse('older', 'a newer version is already here')
-  return e
+  return undefined
 }
 
 /** Taking a knock in, steps 1 (but its size) to 5: the knock, for the host's own choice, or the answer. */

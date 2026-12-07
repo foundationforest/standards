@@ -17,7 +17,7 @@ import { concat, hex, u32, utf8 } from './bytes.ts'
 import { canonical } from './canonical.ts'
 import type { Result } from './client.ts'
 import { type Item, readItem } from './conversations.ts'
-import { type Entry, PATH, PROFILE_PATH, isDelete, splitEntries } from './entry.ts'
+import { type Entry, PATH, PROFILE_PATH, isDelete, readEntry, splitEntries } from './entry.ts'
 import { type FileName, isMediaType } from './files.ts'
 import { type Answer, type Here, checkEntryIn, checkKnockIn, checkKnocksRequest, refusal } from './intake.ts'
 import { type Knock, type KnocksRequestFields, checkFlag } from './knocks.ts'
@@ -84,8 +84,14 @@ export class TestHost {
   }
 
   private acceptOne(bytes: Uint8Array, here: Here): Answer {
-    const e = checkEntryIn(bytes, here)
-    if ('ok' in e) return e
+    let e: Entry
+    try {
+      e = readEntry(bytes)
+    } catch (err) {
+      return refusal(err)
+    }
+    const answer = checkEntryIn(e, here)
+    if (answer) return answer
     this.take(e)
     // A delete at `profile` drops the folder's knocks; their ids stay closed.
     if (e.fields.path === PROFILE_PATH && isDelete(e)) this.knocks.delete(e.fields.folder)
