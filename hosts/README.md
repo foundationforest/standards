@@ -354,7 +354,8 @@ A knock on the wire is two blocks:
 - **Show a message** only when it counts (Which items count) and its member is verified; the
   verifiers directory will say how a reader checks that.
 - **Keep each member's profile entry checked:** read it again from its hosts, so a key ended since
-  is held to its end, and a knock goes to the knock key listed now.
+  is held to its end and a knock goes to the knock key listed now, and keep the copy each message
+  was checked against (`viewConversation` gives them, in `profiles`).
 - **Knock every member** when starting a conversation, and **raise every member's flag** after
   adding an item.
 - **Continue** in a new conversation that points back (`continues`), to take someone out or to move
@@ -651,7 +652,10 @@ hosts, runs the host check against hosts that break the host API, and recomputes
 - A key with `write` can write any path but `profile`, `proof/` included, until it is ended.
 - What a key could open, it keeps: ending it locks nothing again, and its old note opens every
   locked entry locked before it ended.
-- A key's `end` is what the owner states; no host checks it against its clock.
+- The owner states when a key ended, and no host checks it: a key can be ended as of an earlier
+  time, and what it sent after then stops counting. Whoever kept the profile entry they checked a
+  message against holds the owner's signed word that the key was live then, and the gap between an
+  end time and its profile entry's own time is public.
 - A stolen key's entries dated before its end still count for a reader that also reads a host the
   folder does not name.
 - Entry times are the writer's: a host checks them only against its ten-minute allowance.
