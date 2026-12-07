@@ -13,7 +13,7 @@ import { endKey, giveNotes, openNote } from '../src/notes.ts'
 import { keysOf } from '../src/profile.ts'
 import { FOLDER, LAPTOP, MINUTE, PHONE, T0, asLaptop, asPhone, laptop, listed, main, phone, profile, profileBody } from './fixtures.ts'
 import { give, taken } from './helpers.ts'
-import { TestHost } from './host.ts'
+import { TestHost } from '../src/test-host.ts'
 
 const key1 = await folderKey(main.secret, 1)
 const key2 = await folderKey(main.secret, 2)

@@ -9,7 +9,7 @@ import { entry } from '../src/entry.ts'
 import { checkFiles, fileOf } from '../src/files.ts'
 import { FOLDER, T0, asPhone, listed, listingBody, profile, profileBody } from './fixtures.ts'
 import { startHost } from './helpers.ts'
-import type { TestHost } from './host.ts'
+import type { TestHost } from '../src/test-host.ts'
 
 let h: TestHost
 before(async () => {

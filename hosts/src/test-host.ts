@@ -1,29 +1,30 @@
-// A minimal host, for hosts' own tests only and never exported: the host API (README.md, Hosts) and
-// nothing more, its eleven requests. It holds what it takes in memory and chooses nothing of its own:
-// it takes any size, any number of entries, items or knocks and any file type, refuses nothing by its
-// own choice, keeps every conversation, and answers a page whole unless a test sets `page`. It knows its own origin, as a host knows it from its settings:
-// given, or its loopback address once it listens. Each write, an entry's, a file's, an item's or a
-// knock's, is given its request's `forest-payment` header, which this host ignores. A host someone runs, with its storage and its
+// The test host: the host API (README.md, Hosts) and nothing more, its eleven requests, exported on
+// its own subpath, `@foundationforest/hosts/test-host`, for any service or app to test against, and
+// for hosts' own tests. Node only: it listens with node:http, so the package's root carries none of
+// it. It holds what it takes in memory and chooses nothing of its own: it takes any size, any
+// number of entries, items or knocks and any file type, refuses nothing by its own choice, keeps
+// every conversation, and answers a page whole unless a test sets `page`. It takes entries and
+// knocks in, and checks list and remove requests, with the package's own intake checks (intake.ts).
+// It knows its own origin, as a host knows it from its settings: given, or its loopback address once
+// it listens. Each write, an entry's, a file's, an item's or a knock's, is given its request's
+// `forest-payment` header, which this host ignores. A host someone runs, with its storage and its
 // choices, is a product, and lives outside the standard.
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { check } from '@foundationforest/keys'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { bytesOf, concat, hex, u32, utf8 } from '../src/bytes.ts'
-import { canonical } from '../src/canonical.ts'
-import type { Result } from '../src/client.ts'
-import { type Item, readItem } from '../src/conversations.ts'
-import { type Entry, MAX_FUTURE_MS, PATH, PROFILE_PATH, checkProfileSignature, checkSignedBy, isDelete, isNewer, readEntry, splitEntries } from '../src/entry.ts'
-import { HostError } from '../src/fail.ts'
-import { type FileName, isMediaType } from '../src/files.ts'
-import { type Knock, type KnocksRequestFields, REQUEST_WINDOW_MS, checkFlag, readKnock, readKnocksRequest } from '../src/knocks.ts'
-import { checkUpdate, hostsOf, keysOf, knockOf, startOf } from '../src/profile.ts'
-import { blocks, splitUnits } from '../src/signed.ts'
-import { type View, viewFolder } from '../src/view.ts'
+import { concat, hex, u32, utf8 } from './bytes.ts'
+import { canonical } from './canonical.ts'
+import type { Result } from './client.ts'
+import { type Item, readItem } from './conversations.ts'
+import { type Entry, PATH, PROFILE_PATH, isDelete, splitEntries } from './entry.ts'
+import { type FileName, isMediaType } from './files.ts'
+import { type Answer, type Here, checkEntryIn, checkKnockIn, checkKnocksRequest, refusal } from './intake.ts'
+import { type Knock, type KnocksRequestFields, checkFlag } from './knocks.ts'
+import { blocks, splitUnits } from './signed.ts'
+import { type View, viewFolder } from './view.ts'
 
 type Row = { seq: number; entry: Entry }
-type Answer = Omit<Result, 'i'>
 type Page = { entries: Entry[]; cursor: number }
 /** An item held: its number in its conversation, when this host took it, and the item. */
 type HeldItem = { number: number; time: number; item: Item }
@@ -33,8 +34,6 @@ type HeldKnock = { knock: Knock; time: number; taken: number; seq: number; flag?
 export type ListRow = { held: HeldKnock; whole: boolean }
 
 const FILE_PATH = /^\/v1\/files\/([0-9a-f]{64})$/
-
-const refusal = (err: unknown, id?: string): Answer => ({ ...(id && { id }), ok: false, error: err instanceof HostError ? err.code : 'invalid', message: (err as Error).message })
 
 export class TestHost {
   /** Where it listens, once it does. */
@@ -62,51 +61,34 @@ export class TestHost {
     this.origin = options.origin ?? ''
   }
 
+  /** This host as the intake checks ask it: its clock now, its origin, and lookups into what it holds. */
+  private here(): Here {
+    return {
+      now: this.now(),
+      origin: this.origin,
+      profile: (folder) => this.profileOf(folder),
+      holdsEntry: (id) => this.rows.some((r) => r.entry.id === id),
+      entryAt: (folder, path) => this.rows.find((r) => r.entry.fields.folder === folder && r.entry.fields.path === path)?.entry,
+      holdsKnock: (folder, knock) => this.knocks.get(folder)?.has(knock) ?? false,
+      closed: (folder, knock) => this.closed.get(folder)?.has(knock) ?? false,
+    }
+  }
+
   // ------------------------------------------------------------------------------------------
   // Entries: Taking an entry in, in the host API's order.
 
   /** Entries back to back, as a request carries them. Throws HostError `shape` where the blocks do not add up. */
   async accept(bytes: Uint8Array, payment?: string): Promise<Result[]> {
-    const now = this.now()
-    return splitEntries(bytes).map((one, i) => ({ i, ...this.acceptOne(one, now) }))
+    const here = this.here()
+    return splitEntries(bytes).map((one, i) => ({ i, ...this.acceptOne(one, here) }))
   }
 
-  private acceptOne(bytes: Uint8Array, now: number): Answer {
-    let e: Entry
-    try {
-      e = readEntry(bytes)
-    } catch (err) {
-      return refusal(err)
-    }
-    const refuse = (error: string, message: string): Answer => ({ id: e.id, ok: false, error, message })
-    if (e.fields.time > now + MAX_FUTURE_MS) return refuse('future', 'dated more than ten minutes ahead')
-    if (this.rows.some((r) => r.entry.id === e.id)) return { id: e.id, ok: true, message: 'already here' }
-    const { folder, path } = e.fields
-    const profile = this.profileOf(folder)
-    if (path === PROFILE_PATH) {
-      if (!checkProfileSignature(e)) return refuse('signature', 'the main key it names did not sign it')
-      if (profile) {
-        if (!isNewer(e, profile)) return refuse('older', 'a newer profile entry is already here')
-        try {
-          checkUpdate(profile, e)
-        } catch (err) {
-          return refusal(err, e.id)
-        }
-      }
-      this.take(e)
-      // A delete at `profile` drops the folder's knocks; their ids stay closed.
-      if (isDelete(e)) this.knocks.delete(folder)
-      return { id: e.id, ok: true }
-    }
-    const body = profile?.fields.body
-    if (!profile || !hostsOf(body).includes(this.origin)) return refuse('elsewhere', profile ? "the folder's profile entry here does not name this host" : 'no profile entry for this folder here')
-    const key = keysOf(body).find((k) => k.id === e.fields.key && k.rights.includes('write'))
-    if (!key || key.end !== undefined) return refuse('unlisted', 'the profile entry here lists no such key with write, not ended')
-    if (!checkSignedBy(e, bytesOf(key.signing)!)) return refuse('signature', 'the key it names did not sign it')
-    if (e.fields.time < startOf(body)) return refuse('older', 'dated before the folder started again')
-    const held = this.rows.find((r) => r.entry.fields.folder === folder && r.entry.fields.path === path)?.entry
-    if (held && !isNewer(e, held)) return refuse('older', 'a newer version is already here')
+  private acceptOne(bytes: Uint8Array, here: Here): Answer {
+    const e = checkEntryIn(bytes, here)
+    if ('ok' in e) return e
     this.take(e)
+    // A delete at `profile` drops the folder's knocks; their ids stay closed.
+    if (e.fields.path === PROFILE_PATH && isDelete(e)) this.knocks.delete(e.fields.folder)
     return { id: e.id, ok: true }
   }
 
@@ -204,29 +186,17 @@ export class TestHost {
 
   /** Knocks back to back, as a request carries them. Throws HostError `shape` where the blocks do not add up. */
   async leaveKnocks(bytes: Uint8Array, payment?: string): Promise<Result[]> {
-    const now = this.now()
-    return splitUnits(bytes, 2).map((one, i) => ({ i, ...this.leaveKnock(one, now) }))
+    const here = this.here()
+    return splitUnits(bytes, 2).map((one, i) => ({ i, ...this.leaveKnock(one, here) }))
   }
 
-  private leaveKnock(bytes: Uint8Array, now: number): Answer {
-    let k: Knock
-    try {
-      k = readKnock(bytes)
-    } catch (err) {
-      return refusal(err)
-    }
-    const { to, knock: id, count } = k.fields
-    const profile = this.profileOf(to)
-    if (!profile || !hostsOf(profile.fields.body).includes(this.origin)) return { ok: false, error: 'elsewhere', message: profile ? "the folder's profile entry here does not name this host" : 'no profile entry for this folder here' }
-    const listed = knockOf(profile.fields.body)
-    if (listed?.key === undefined) return { ok: false, error: 'closed', message: 'the folder takes no knocks: its profile entry lists no knock key' }
-    if (this.closed.get(to)?.has(id)) return { ok: false, error: 'closed', message: 'this knock id was removed here' }
-    const held = this.knocks.get(to) ?? new Map<string, HeldKnock>()
-    this.knocks.set(to, held)
-    if (held.has(id)) return { ok: true, message: 'already here' }
-    if (count !== listed.count) return { ok: false, error: 'count', message: `the profile entry here lists knock key ${listed.count}` }
+  private leaveKnock(bytes: Uint8Array, here: Here): Answer {
+    const k = checkKnockIn(bytes, here)
+    if ('ok' in k) return k
+    const held = this.knocks.get(k.fields.to) ?? new Map<string, HeldKnock>()
+    this.knocks.set(k.fields.to, held)
     const seq = ++this.knockSeq
-    held.set(id, { knock: k, time: now, taken: seq, seq })
+    held.set(k.fields.knock, { knock: k, time: here.now, taken: seq, seq })
     return { ok: true }
   }
 
@@ -253,27 +223,7 @@ export class TestHost {
    * then the folder's profile entry here, the key it lists, and the signature. The request, or why not.
    */
   knocksRequest(bytes: Uint8Array, request: 'list' | 'remove'): { value: KnocksRequestFields } | Answer {
-    let r: ReturnType<typeof readKnocksRequest>
-    try {
-      r = readKnocksRequest(bytes)
-    } catch (err) {
-      return refusal(err)
-    }
-    const { value } = r
-    if (value.request !== request) return { ok: false, error: 'shape', message: `this takes a ${request} request` }
-    if (Math.abs(value.time - this.now()) > REQUEST_WINDOW_MS) return { ok: false, error: 'time', message: 'dated more than ten minutes from this host’s clock' }
-    const profile = this.profileOf(value.folder)
-    if (!profile) return { ok: false, error: 'elsewhere', message: 'no profile entry for this folder here' }
-    const key = keysOf(profile.fields.body).find((k) => k.id === value.key && k.rights.includes('read-conversations'))
-    if (!key || key.end !== undefined) return { ok: false, error: 'unlisted', message: 'the profile entry here lists no such key with read-conversations, not ended' }
-    let signed = false
-    try {
-      signed = check(bytesOf(key.signing)!, r.signed, r.signature)
-    } catch {
-      // Not a full signature.
-    }
-    if (!signed) return { ok: false, error: 'signature', message: 'the key it names did not sign it' }
-    return r
+    return checkKnocksRequest(bytes, request, this.here())
   }
 
   /** A folder's knock list after a cursor: each knock taken after it whole, each only flagged after it as its flag. */

@@ -13,7 +13,7 @@ import { endKey, giveNotes } from '../src/notes.ts'
 import { viewFolder } from '../src/view.ts'
 import { FOLDER, HOST, LAPTOP, MINUTE, OTHER_FOLDER, PHONE, SEED, T0, asPhone, laptop, listed, listingBody, main, other, phone, profile, profileBody } from './fixtures.ts'
 import { give, startHost, taken } from './helpers.ts'
-import { TestHost } from './host.ts'
+import { TestHost } from '../src/test-host.ts'
 
 const code = (f: () => unknown) => {
   try {

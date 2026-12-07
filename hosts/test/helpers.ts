@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { concat } from '../src/bytes.ts'
 import type { Entry } from '../src/entry.ts'
-import { TestHost } from './host.ts'
+import { TestHost } from '../src/test-host.ts'
 
 export async function startHost(options: { now?: () => number; origin?: string } = {}): Promise<TestHost> {
   const host = new TestHost(options)
