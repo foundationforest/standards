@@ -1,37 +1,36 @@
-// The test host: the host API (README.md, Hosts) and nothing more, its eleven requests, exported on
-// its own subpath, `@foundationforest/hosts/test-host`, for any service or app to test against, and
-// for hosts' own tests. Node only: it listens with node:http, so the package's root carries none of
-// it. It holds what it takes in memory and chooses nothing of its own: it takes any size, any
-// number of entries, items or knocks and any file type, refuses nothing by its own choice, keeps
-// every conversation, answers a page whole unless a test sets `page`, and is never busy unless a
-// test sets `busy`. It takes entries and knocks in, and checks list and remove requests, with the
-// package's own intake checks (intake.ts). It knows its own origin, as a host knows it from its
-// settings: given, or its loopback address once it listens. Each write, an entry's, a file's, an
-// item's or a knock's, is given its request's `forest-payment` header, which this host ignores. A
-// host someone runs, with its storage and its choices, is a product, and lives outside the standard.
+// The test host: the host API (README.md, Hosts) and nothing more, exported on its own subpath,
+// `@foundationforest/hosts/test-host`, for any service or app to test against, and for hosts' own
+// tests. Node only: it listens with node:http, so the package's root carries none of it. It holds
+// what it takes in memory and chooses nothing of its own: it takes any size, any number of entries
+// and any file type, refuses nothing by its own choice, answers a page whole unless a test sets
+// `page`, and is never busy unless a test sets `busy`. It takes entries in with the package's own
+// intake checks (intake.ts). It knows its own origin, as a host knows it from its settings: given,
+// or its loopback address once it listens; with neither, it throws rather than take anything, since
+// it would hold no folder. Each write is given its request's `forest-payment` header, which this host
+// ignores. A host someone runs, with its storage and its choices, is a
+// product, and lives outside the standard.
+//
+// A package built on hosts adds its own requests by extending it (conversations/): `paths` and
+// `respond` for the requests, `here` for what its checks ask, `names` for the files what it holds
+// names, and `dropped` for what it drops with a folder.
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { concat, hex, u32, utf8 } from './bytes.ts'
+import { concat, hex, utf8 } from './bytes.ts'
 import { canonical } from './canonical.ts'
 import type { Result } from './client.ts'
-import { type Item, readItem } from './conversations.ts'
 import { type Entry, PATH, PROFILE_PATH, isDelete, readEntry, splitEntries } from './entry.ts'
+import { HostError } from './fail.ts'
 import { type FileName, isMediaType } from './files.ts'
-import { type Answer, type Here, checkEntryIn, checkKnockIn, checkKnocksRequest, refusal } from './intake.ts'
-import { type Knock, type KnocksRequestFields, checkFlag } from './knocks.ts'
-import { blocks, splitUnits } from './signed.ts'
+import { type Answer, type Here, checkEntryIn, holds as holdsFolder, refusal } from './intake.ts'
+import { blocks } from './signed.ts'
 import { type View, viewFolder } from './view.ts'
 
 type Row = { seq: number; entry: Entry }
 type Page = { entries: Entry[]; cursor: number }
-/** An item held: its number in its conversation, when this host took it, and the item. */
-type HeldItem = { number: number; time: number; item: Item }
-/** A knock held: when this host took it and its place then, its place now (moved by each flag), and its latest flag. */
-type HeldKnock = { knock: Knock; time: number; taken: number; seq: number; flag?: number }
-/** A row of a knock list: the knock whole, or its flag only. */
-export type ListRow = { held: HeldKnock; whole: boolean }
+/** The host API's paths, each with the methods it takes. */
+export type Paths = { [path: string]: string[] }
 
 const FILE_PATH = /^\/v1\/files\/([0-9a-f]{64})$/
 
@@ -47,18 +46,11 @@ export class TestHost {
    * before its body is read, and `busy` is cleared.
    */
   busy?: number
-  private readonly now: () => number
+  protected readonly now: () => number
   /** What it holds, in the order taken: only what counts, one entry a path. */
   private rows: Row[] = []
   private readonly files = new Map<string, { type: string; bytes: Uint8Array }>()
   private seq = 0
-  /** Every conversation it holds, by address, its items in order; and each item's number, by the hash of its bytes. */
-  private readonly conversations = new Map<string, HeldItem[]>()
-  private readonly numbers = new Map<string, number>()
-  /** The knocks it holds, by folder, then by knock id; and the knock ids closed, by folder. */
-  private readonly knocks = new Map<string, Map<string, HeldKnock>>()
-  private readonly closed = new Map<string, Set<string>>()
-  private knockSeq = 0
   private server?: Server
 
   constructor(options: { now?: () => number; origin?: string } = {}) {
@@ -66,16 +58,25 @@ export class TestHost {
     this.origin = options.origin ?? ''
   }
 
+  /** Its origin; with none it holds no folder, so it throws rather than take anything and drop it. */
+  private own(): string {
+    if (!this.origin) throw new Error('the test host has no origin: give it one, or listen first')
+    return this.origin
+  }
+
+  /** Whether it holds a folder: the profile entry it has for the folder names it. */
+  holds(folder: string): boolean {
+    return holdsFolder(this.profileOf(folder), this.own())
+  }
+
   /** This host as the intake checks ask it: its clock now, its origin, and lookups into what it holds. */
-  private here(): Here {
+  protected here(): Here {
     return {
       now: this.now(),
-      origin: this.origin,
+      origin: this.own(),
       profile: (folder) => this.profileOf(folder),
       holdsEntry: (id) => this.rows.some((r) => r.entry.id === id),
       entryAt: (folder, path) => this.rows.find((r) => r.entry.fields.folder === folder && r.entry.fields.path === path)?.entry,
-      holdsKnock: (folder, knock) => this.knocks.get(folder)?.has(knock) ?? false,
-      closed: (folder, knock) => this.closed.get(folder)?.has(knock) ?? false,
     }
   }
 
@@ -98,22 +99,32 @@ export class TestHost {
     const answer = checkEntryIn(e, here)
     if (answer) return answer
     this.take(e)
-    // A delete at `profile` drops the folder's knocks; their ids stay closed.
-    if (e.fields.path === PROFILE_PATH && isDelete(e)) this.knocks.delete(e.fields.folder)
     return { id: e.id, ok: true }
   }
 
-  /** Take an entry in, then drop what no longer counts: what it replaces, and what its folder's view leaves out. */
+  /**
+   * Take an entry in, then drop what no longer counts: what it replaces, and what its folder's view
+   * leaves out. A folder it does not hold, its profile entry here a delete or one that does not name
+   * this host, keeps that profile entry and nothing else: it stays so an older one cannot come back.
+   */
   private take(e: Entry): void {
     this.rows.push({ seq: ++this.seq, entry: e })
     const folder = e.fields.folder
     const view = viewFolder(folder, this.held(folder), this.now())
     const counting = new Set([...view.current.values()].map((c) => c.id))
     this.rows = this.rows.filter((r) => r.entry.fields.folder !== folder || counting.has(r.entry.id))
+    if (!this.holds(folder)) {
+      const profile = this.profileOf(folder)
+      this.rows = this.rows.filter((r) => r.entry.fields.folder !== folder || r.entry === profile)
+      this.dropped(folder)
+    }
     for (const name of this.files.keys()) if (!this.named(name)) this.files.delete(name)
   }
 
-  private profileOf(folder: string): Entry | undefined {
+  /** What else a folder this host does not hold drops: nothing here; a package built on hosts drops its own. */
+  protected dropped(_folder: string): void {}
+
+  protected profileOf(folder: string): Entry | undefined {
     return this.rows.find((r) => r.entry.fields.folder === folder && r.entry.fields.path === PROFILE_PATH)?.entry
   }
 
@@ -139,115 +150,34 @@ export class TestHost {
   // ------------------------------------------------------------------------------------------
   // Files: Taking a file in.
 
-  /** Whether a current entry or an item this host holds names this file, with this type and size when given. */
+  /**
+   * Whether a current entry of a folder this host holds, or anything else it holds (`names`), names
+   * this file, with this type and size when given. The profile entry of a folder it does not hold
+   * names none: the host keeps that entry and nothing else.
+   */
   private named(sha256: string, type?: string, size?: number): boolean {
-    const names = (files: FileName[] = []) => files.some((f) => f.sha256 === sha256 && (type === undefined || (f.type === type && f.size === size)))
-    return this.rows.some((r) => !isDelete(r.entry) && names(r.entry.fields.files)) || [...this.conversations.values()].some((items) => items.some((h) => names(h.item.fields.files)))
+    const names = (e: Entry) => !isDelete(e) && namesFile(e.fields.files, sha256, type, size) && this.holds(e.fields.folder)
+    return this.rows.some((r) => names(r.entry)) || this.names(sha256, type, size)
+  }
+
+  /** Whether anything this host holds besides entries names this file: nothing here; a package built on hosts adds its own. */
+  protected names(_sha256: string, _type?: string, _size?: number): boolean {
+    return false
   }
 
   async upload(name: string, type: string, bytes: Uint8Array, payment?: string): Promise<Answer> {
     if (!isMediaType(type)) return { ok: false, error: 'shape', message: 'content-type is a media type, type/subtype in lower case' }
-    if (!this.named(name)) return { ok: false, error: 'unnamed', message: 'no current entry here names these bytes' }
-    if (!this.named(name, type, bytes.length)) return { ok: false, error: 'shape', message: 'no current entry here names these bytes with this type and size' }
+    if (!this.named(name)) return { ok: false, error: 'unnamed', message: 'no current entry of a folder this host holds names these bytes' }
+    if (!this.named(name, type, bytes.length)) return { ok: false, error: 'shape', message: 'no current entry of a folder this host holds names these bytes with this type and size' }
     if (hex.encode(sha256(bytes)) !== name) return { ok: false, error: 'hash', message: 'the bytes do not hash to their name' }
     if (this.files.has(name)) return { ok: true, message: 'already here' }
     this.files.set(name, { type, bytes })
     return { ok: true }
   }
 
-  /** A file's bytes, while a current entry names them. */
+  /** A file's bytes, while a current entry of a folder this host holds names them. */
   async fetchFile(name: string): Promise<{ type: string; bytes: Uint8Array } | undefined> {
     return this.named(name) ? this.files.get(name) : undefined
-  }
-
-  // ------------------------------------------------------------------------------------------
-  // Conversations: Taking an item in.
-
-  /** Items back to back, as a request carries them. Throws HostError `shape` where the blocks do not add up. */
-  async addItems(bytes: Uint8Array, payment?: string): Promise<Result[]> {
-    const now = this.now()
-    return splitUnits(bytes, 2).map((one, i) => ({ i, ...this.addItem(one, now) }))
-  }
-
-  private addItem(bytes: Uint8Array, now: number): Answer {
-    let item: Item
-    try {
-      item = readItem(bytes)
-    } catch (err) {
-      return refusal(err)
-    }
-    const hash = hex.encode(sha256(item.bytes))
-    const number = this.numbers.get(hash)
-    if (number !== undefined) return { number, ok: true, message: 'already here' }
-    const items = this.conversations.get(item.fields.address) ?? []
-    this.conversations.set(item.fields.address, items)
-    items.push({ number: items.length + 1, time: now, item })
-    this.numbers.set(hash, items.length)
-    return { number: items.length, ok: true }
-  }
-
-  /** A conversation's items after a cursor, in order; the cursor is the last number. */
-  readItems(address: string, after = 0): { items: HeldItem[]; cursor: number } {
-    const items = (this.conversations.get(address) ?? []).filter((h) => h.number > after).slice(0, this.page)
-    return { items, cursor: items.at(-1)?.number ?? after }
-  }
-
-  // ------------------------------------------------------------------------------------------
-  // Knocks and flags: Taking a knock in, Raising a flag, Listing and removing knocks.
-
-  /** Knocks back to back, as a request carries them. Throws HostError `shape` where the blocks do not add up. */
-  async leaveKnocks(bytes: Uint8Array, payment?: string): Promise<Result[]> {
-    const here = this.here()
-    return splitUnits(bytes, 2).map((one, i) => ({ i, ...this.leaveKnock(one, here) }))
-  }
-
-  private leaveKnock(bytes: Uint8Array, here: Here): Answer {
-    const k = checkKnockIn(bytes, here)
-    if ('ok' in k) return k
-    const held = this.knocks.get(k.fields.to) ?? new Map<string, HeldKnock>()
-    this.knocks.set(k.fields.to, held)
-    const seq = ++this.knockSeq
-    held.set(k.fields.knock, { knock: k, time: here.now, taken: seq, seq })
-    return { ok: true }
-  }
-
-  /** Flags, as a request lists them: each raised on the knock it names, which moves to the end of its folder's list. */
-  async raiseFlags(flags: unknown[]): Promise<Result[]> {
-    const now = this.now()
-    return flags.map((flag, i): Result => {
-      try {
-        checkFlag(flag)
-      } catch (err) {
-        return { i, ...refusal(err) }
-      }
-      if (this.closed.get(flag.to)?.has(flag.knock)) return { i, ok: false, error: 'closed', message: 'this knock id was removed here' }
-      const held = this.knocks.get(flag.to)?.get(flag.knock)
-      if (!held) return { i, ok: false, error: 'unknown', message: 'no knock with this id for this folder here' }
-      held.flag = now
-      held.seq = ++this.knockSeq
-      return { i, ok: true }
-    })
-  }
-
-  /**
-   * A signed list or remove request, checked in the host API's order: its fields, then its time,
-   * then the folder's profile entry here, the key it lists, and the signature. The request, or why not.
-   */
-  knocksRequest(bytes: Uint8Array, request: 'list' | 'remove'): { value: KnocksRequestFields } | Answer {
-    return checkKnocksRequest(bytes, request, this.here())
-  }
-
-  /** A folder's knock list after a cursor: each knock taken after it whole, each only flagged after it as its flag. */
-  listKnocks(folder: string, after = 0): { rows: ListRow[]; cursor: number } {
-    const held = [...(this.knocks.get(folder)?.values() ?? [])].filter((h) => h.seq > after).sort((a, b) => a.seq - b.seq).slice(0, this.page)
-    return { rows: held.map((h) => ({ held: h, whole: h.taken > after })), cursor: held.at(-1)?.seq ?? after }
-  }
-
-  /** Drop a folder's knock, held or not, and close its id here for good. */
-  removeKnock(folder: string, id: string): void {
-    this.knocks.get(folder)?.delete(id)
-    const closed = this.closed.get(folder) ?? new Set<string>()
-    this.closed.set(folder, closed.add(id))
   }
 
   // ------------------------------------------------------------------------------------------
@@ -280,7 +210,7 @@ export class TestHost {
     const url = URL.parse(req.url ?? '/', 'http://host.invalid')
     if (!url) return void res.writeHead(400).end()
     const file = FILE_PATH.exec(url.pathname)?.[1]
-    const methods = file ? ['GET', 'PUT'] : (ROUTES[url.pathname] ?? [])
+    const methods = file ? ['GET', 'PUT'] : (this.paths()[url.pathname] ?? [])
     if (!methods.length) return void res.writeHead(404).end()
     if (!methods.includes(req.method ?? '')) return void res.writeHead(405, { allow: methods.join(', ') }).end()
     const body = await readBody(req)
@@ -295,60 +225,36 @@ export class TestHost {
       const answer = await this.upload(file, (req.headers['content-type'] ?? '').trim(), body, payment)
       return sendJson(res, answer.ok ? 200 : 400, answer)
     }
-    const after = afterOf(url)
-    if (after === undefined) return void res.writeHead(400).end()
-    if (req.method === 'GET') return sendEntries(res, this.read({ after }))
-    switch (url.pathname) {
-      case '/v1/folder': {
-        const asked = readAsk(new TextDecoder().decode(body))
-        if (!asked) return void res.writeHead(400).end()
-        return sendEntries(res, this.read(asked))
-      }
-      case '/v1/conversation': {
-        const asked = readConversationAsk(new TextDecoder().decode(body))
-        if (!asked) return void res.writeHead(400).end()
-        const page = this.readItems(asked.address, asked.after)
-        return sendRows(res, page.cursor, page.items.map((h) => concat(hostBlock({ number: h.number, time: h.time }), h.item.bytes)))
-      }
-      case '/v1/knocks/list': {
-        const r = this.knocksRequest(body, 'list')
-        if (!('value' in r)) return sendJson(res, 400, r)
-        const page = this.listKnocks(r.value.folder, after)
-        const row = ({ held, whole }: ListRow) =>
-          whole ? concat(hostBlock({ time: held.time, ...(held.flag !== undefined && { flag: held.flag }) }), held.knock.bytes) : concat(hostBlock({ knock: held.knock.fields.knock, flag: held.flag! }), u32(0), u32(0))
-        return sendRows(res, page.cursor, page.rows.map(row))
-      }
-      case '/v1/knocks/remove': {
-        const r = this.knocksRequest(body, 'remove')
-        if (!('value' in r)) return sendJson(res, 400, r)
-        this.removeKnock(r.value.folder, r.value.knock!)
-        return sendJson(res, 200, { ok: true })
-      }
+    if (req.method === 'GET') {
+      const after = afterOf(url)
+      if (after === undefined) return void res.writeHead(400).end()
+      return sendEntries(res, this.read({ after }))
+    }
+    return this.respond(url.pathname, body, payment, res)
+  }
+
+  /** The paths this host answers, each with its methods; a file's path takes GET and PUT. */
+  protected paths(): Paths {
+    return { '/v1/entries': ['GET', 'POST'], '/v1/folder': ['POST'] }
+  }
+
+  /** A POST to one of `paths`, with its body and payment: hosts' own are a folder's read and entries. */
+  protected async respond(path: string, body: Uint8Array, payment: string | undefined, res: ServerResponse): Promise<void> {
+    if (path === '/v1/folder') {
+      const asked = readAsk(new TextDecoder().decode(body))
+      if (!asked) return void res.writeHead(400).end()
+      return sendEntries(res, this.read(asked))
     }
     let results: Result[]
     try {
-      if (url.pathname === '/v1/flags') {
-        const flags = JSON.parse(new TextDecoder().decode(body)) as unknown
-        if (!Array.isArray(flags)) throw new Error('flags are a list')
-        results = await this.raiseFlags(flags)
-      } else results = await (url.pathname === '/v1/items' ? this.addItems(body, payment) : url.pathname === '/v1/knocks' ? this.leaveKnocks(body, payment) : this.accept(body, payment))
-    } catch {
+      results = await this.accept(body, payment)
+    } catch (err) {
+      // Blocks that do not add up.
+      if (!(err instanceof HostError)) throw err
       return void res.writeHead(400).end()
     }
-    res.writeHead(200, { 'content-type': 'application/x-ndjson' }).end(results.map((r) => JSON.stringify(r) + '\n').join(''))
+    sendResults(res, results)
   }
-}
-
-/** The host API's paths, each with the methods it takes; a file's path takes GET and PUT. */
-const ROUTES: { [path: string]: string[] } = {
-  '/v1/entries': ['GET', 'POST'],
-  '/v1/folder': ['POST'],
-  '/v1/items': ['POST'],
-  '/v1/conversation': ['POST'],
-  '/v1/knocks': ['POST'],
-  '/v1/flags': ['POST'],
-  '/v1/knocks/list': ['POST'],
-  '/v1/knocks/remove': ['POST'],
 }
 
 /** A URL's `after`: 0 when absent, else a whole number from 0; undefined for anything else. */
@@ -358,26 +264,18 @@ function afterOf(url: URL): number | undefined {
   return Number.isSafeInteger(asked) && asked >= 0 ? asked : undefined
 }
 
-/** A conversation read's body: `{ address, after? }` and nothing else, or undefined. */
-function readConversationAsk(body: string): { address: string; after: number } | undefined {
-  let value: unknown
-  try {
-    value = JSON.parse(body)
-  } catch {
-    return undefined
-  }
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
-  const { address, after = 0, ...rest } = value as { [key: string]: unknown }
-  if (Object.keys(rest).length || typeof address !== 'string' || !Number.isSafeInteger(after) || (after as number) < 0) return undefined
-  return { address, after: after as number }
+/** Whether a list of files names this one, with this type and size when given. */
+export function namesFile(files: FileName[] | undefined, sha256: string, type?: string, size?: number): boolean {
+  return (files ?? []).some((f) => f.sha256 === sha256 && (type === undefined || (f.type === type && f.size === size)))
 }
 
-/** A row's first block: the host's own text. */
-function hostBlock(value: { [key: string]: number | string }): Uint8Array {
-  return blocks(utf8(canonical(value)))
+/** A page's row: the host's own text in one block, then the rest of the row. */
+export function hostRow(value: { [key: string]: number | string }, rest: Uint8Array): Uint8Array {
+  return concat(blocks(utf8(canonical(value))), rest)
 }
 
-function sendRows(res: ServerResponse, cursor: number, rows: Uint8Array[]) {
+/** A page of rows, with its cursor. */
+export function sendRows(res: ServerResponse, cursor: number, rows: Uint8Array[]) {
   res.writeHead(200, { 'content-type': 'application/octet-stream', 'forest-cursor': String(cursor) }).end(concat(...rows))
 }
 
@@ -396,12 +294,17 @@ function readAsk(body: string): { folder: string; paths?: string[]; after: numbe
   return { folder, after: after as number, ...(paths !== undefined && { paths: paths as string[] }) }
 }
 
-function sendJson(res: ServerResponse, status: number, value: object) {
+export function sendJson(res: ServerResponse, status: number, value: object) {
   res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
 }
 
 function sendEntries(res: ServerResponse, out: Page) {
   res.writeHead(200, { 'content-type': 'application/octet-stream', 'forest-cursor': String(out.cursor) }).end(concat(...out.entries.map((e) => e.bytes)))
+}
+
+/** NDJSON, one result a line: a write's answer. */
+export function sendResults(res: ServerResponse, results: Result[]) {
+  res.writeHead(200, { 'content-type': 'application/x-ndjson' }).end(results.map((r) => JSON.stringify(r) + '\n').join(''))
 }
 
 async function readBody(req: IncomingMessage): Promise<Uint8Array> {

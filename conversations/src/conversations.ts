@@ -1,4 +1,4 @@
-// Conversations: a key, and the items added to it at one host (README.md, Conversations).
+// Conversations: a key, and the items added to it at one host (README.md, How it works).
 //
 // The conversation key is 32 random bytes (keys' newKey), and the one secret: whoever holds it finds,
 // reads and writes the conversation. Its address is HKDF of the key with the text `address`; the
@@ -19,14 +19,35 @@
 // copy at another host counts for nothing: its start names the first.
 
 import { check, hkdf, lockWith, openWith, sign } from '@foundationforest/keys'
-import { b64u, base58, bytesOf, idBytesOf, utf8 } from './bytes.ts'
-import { type Json, canonical, checkValue } from './canonical.ts'
-import { type Body, type Entry, KEY_ID, VERSION, type Writer, isDelete } from './entry.ts'
-import { HostError, fail } from './fail.ts'
-import { type FileName, type LockedFile, checkFiles, checkLockedFiles, lockedFileName } from './files.ts'
-import { keysOf, normalizeOrigin } from './profile.ts'
-import { type Signed, blocks, parseText, readBlocks, readSigned, signText } from './signed.ts'
-import { mainSigned } from './view.ts'
+import {
+  type Body,
+  type Entry,
+  type FileName,
+  HostError,
+  type Json,
+  KEY_ID,
+  type LockedFile,
+  VERSION,
+  type Writer,
+  blocks,
+  bytesOf,
+  canonical,
+  checkFiles,
+  checkLockedFiles,
+  checkProfileSignature,
+  checkValue,
+  idBytesOf,
+  isDelete,
+  keysOf,
+  lockedFileName,
+  normalizeOrigin,
+  readBlocks,
+} from '@foundationforest/hosts'
+import { base58, base64urlnopad as b64u } from '@scure/base'
+import { fail } from './fail.ts'
+import { type Signed, parseText, readSigned, signText } from './signed.ts'
+
+const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text)
 
 /** The texts a conversation key gives its address and its knock ids by. Their bytes are part of every address and knock id. */
 export const CONVERSATION_TEXT = { address: 'address', knock: (folder: string) => `knock/${folder}` } as const
@@ -52,8 +73,9 @@ const ITEM_FIELDS = new Set(['v', 'address', 'files'])
 /** Every rule of an item's outside text. Throws HostError. */
 export function checkItemFields(value: unknown): asserts value is ItemFields {
   if (!isObject(value)) fail('shape', 'an item is an object')
-  for (const key of Object.keys(value)) if (!ITEM_FIELDS.has(key)) fail('shape', `unknown field ${key}`)
+  // The version first: a later version may have fields this one does not know.
   if (value.v !== VERSION) fail('version', 'v must be 1')
+  for (const key of Object.keys(value)) if (!ITEM_FIELDS.has(key)) fail('shape', `unknown field ${key}`)
   if (!idBytesOf(value.address)) fail('shape', 'address is 32 bytes in base58')
   if ('files' in value) checkFiles(value.files, true)
 }
@@ -110,8 +132,8 @@ const MESSAGE_FIELDS = new Set(['v', 'address', 'folder', 'key', 'time', 'body',
 /** Every rule of an item's signed text, for a conversation at `address` whose item names `outside` files. Throws HostError `locked`. */
 function checkInside(value: { [key: string]: unknown }, address: string, outside: FileName[]): 'start' | 'message' {
   const kind = 'members' in value ? 'start' : 'message'
-  for (const key of Object.keys(value)) if (!(kind === 'start' ? START_FIELDS : MESSAGE_FIELDS).has(key)) fail('locked', `a ${kind} has no field ${key}`)
   if (value.v !== VERSION) fail('locked', 'v must be 1')
+  for (const key of Object.keys(value)) if (!(kind === 'start' ? START_FIELDS : MESSAGE_FIELDS).has(key)) fail('locked', `a ${kind} has no field ${key}`)
   if (value.address !== address) fail('locked', 'it names another conversation')
   if (!idBytesOf(value.folder)) fail('locked', 'folder is a folder id')
   if (typeof value.key !== 'string' || !KEY_ID.test(value.key)) fail('locked', "key is an access key's id")
@@ -176,7 +198,7 @@ export type IgnoredItem = 'locked' | 'start' | 'host' | 'member' | 'unlisted' | 
  */
 export function checkWriter(signed: Signed, profile: Entry | null | undefined, taken: number): 'unlisted' | 'signature' | null {
   const { folder, key: id } = signed.value as { folder: string; key: string }
-  if (!profile || profile.fields.folder !== folder || isDelete(profile) || !mainSigned(profile)) return 'unlisted'
+  if (!profile || profile.fields.folder !== folder || isDelete(profile) || !checkProfileSignature(profile)) return 'unlisted'
   const key = keysOf(profile.fields.body).find((k) => k.id === id && k.rights.includes('write-conversations'))
   if (!key || (key.end !== undefined && taken > key.end)) return 'unlisted'
   const publicKey = bytesOf(key.signing)

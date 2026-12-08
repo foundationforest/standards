@@ -13,6 +13,10 @@
 //      current at its path.
 //   6. A delete at `profile` deletes the folder: nothing else counts.
 //   7. Nothing dated before the current profile entry's `start` counts.
+//
+// Copies of one entry, from several hosts, share its id but may not share its signature: the id
+// covers the text and the locked bytes, not the signature. So each copy is kept, and an id counts
+// when any copy of it checks: a copy that does not check never stands in for one that does.
 
 import { type Entry, MAX_FUTURE_MS, PROFILE_PATH, checkProfileSignature, checkSignedBy, isDelete, isNewer } from './entry.ts'
 import { bytesOf } from './bytes.ts'
@@ -35,16 +39,9 @@ export type View = {
   ignored: Map<string, Ignored>
 }
 
-// A signature is checked once per entry object and key, however many views are made.
-const mainChecked = new WeakMap<Entry, boolean>()
+// A signature is checked once per entry object and key, however many views are made (the main key's
+// in checkProfileSignature).
 const accessChecked = new WeakMap<Entry, Map<string, boolean>>()
-
-/** Whether the folder's main key signed a profile entry, checked once per entry object. */
-export function mainSigned(e: Entry): boolean {
-  let ok = mainChecked.get(e)
-  if (ok === undefined) mainChecked.set(e, (ok = checkProfileSignature(e)))
-  return ok
-}
 
 function signedBy(e: Entry, signing: string): boolean {
   let checked = accessChecked.get(e)
@@ -59,34 +56,46 @@ function signedBy(e: Entry, signing: string): boolean {
 
 const newestFirst = (a: Entry, b: Entry) => (isNewer(a, b) ? -1 : isNewer(b, a) ? 1 : 0)
 
+/** Two copies of one entry with the same signature bytes: one is enough to check. */
+const sameSignature = (a: Entry, b: Entry) => a.signature.length === b.signature.length && a.signature.every((byte, i) => byte === b.signature[i])
+
 export function viewFolder(folder: string, entries: Iterable<Entry>, now: number): View {
   const ignored = new Map<string, Ignored>()
-  const byPath = new Map<string, Entry[]>()
+  // Every copy of each id, by path: copies differ, if at all, only in their signatures.
+  const byPath = new Map<string, Map<string, Entry[]>>()
   for (const e of entries) {
     if (e.fields.folder !== folder) continue
     if (e.fields.time > now + MAX_FUTURE_MS) {
       ignored.set(e.id, 'future')
       continue
     }
-    const list = byPath.get(e.fields.path)
-    if (list) {
-      if (!list.some((x) => x.id === e.id)) list.push(e)
-    } else byPath.set(e.fields.path, [e])
+    const ids = byPath.get(e.fields.path) ?? new Map<string, Entry[]>()
+    byPath.set(e.fields.path, ids)
+    const copies = ids.get(e.id) ?? []
+    ids.set(e.id, copies)
+    if (!copies.some((c) => c === e || sameSignature(c, e))) copies.push(e)
   }
+  /** Each id at a path, newest first, with its copies. */
+  const newest = (ids: Map<string, Entry[]> | undefined) => [...(ids?.values() ?? [])].sort((a, b) => newestFirst(a[0]!, b[0]!))
   const current = new Map<string, Entry>()
   let profile: Entry | null = null
-  for (const e of (byPath.get(PROFILE_PATH) ?? []).sort(newestFirst)) {
-    if (profile) ignored.set(e.id, 'older')
-    else if (mainSigned(e)) current.set(PROFILE_PATH, (profile = e))
-    else ignored.set(e.id, 'signature')
+  for (const copies of newest(byPath.get(PROFILE_PATH))) {
+    const id = copies[0]!.id
+    if (profile) ignored.set(id, 'older')
+    else {
+      const checked = copies.find((e) => checkProfileSignature(e))
+      if (checked) current.set(PROFILE_PATH, (profile = checked))
+      else ignored.set(id, 'signature')
+    }
   }
   byPath.delete(PROFILE_PATH)
   const body = profile?.fields.body
   const keys = keysOf(body)
   const writers = new Map(keys.filter((k) => k.rights.includes('write')).map((k) => [k.id, k]))
   const start = startOf(body)
-  for (const [path, list] of byPath) {
-    for (const e of list.sort(newestFirst)) {
+  for (const [path, ids] of byPath) {
+    for (const copies of newest(ids)) {
+      const e = copies[0]!
       if (current.has(path)) {
         ignored.set(e.id, 'older')
         continue
@@ -100,9 +109,13 @@ export function viewFolder(folder: string, entries: Iterable<Entry>, now: number
         continue
       }
       const key = writers.get(e.fields.key ?? '')
-      if (!key || (key.end !== undefined && e.fields.time > key.end)) ignored.set(e.id, 'unlisted')
-      else if (!signedBy(e, key.signing)) ignored.set(e.id, 'signature')
-      else current.set(path, e)
+      if (!key || (key.end !== undefined && e.fields.time > key.end)) {
+        ignored.set(e.id, 'unlisted')
+        continue
+      }
+      const checked = copies.find((c) => signedBy(c, key.signing))
+      if (checked) current.set(path, checked)
+      else ignored.set(e.id, 'signature')
     }
   }
   return { folder, profile, current, hosts: hostsOf(body), keys, ignored }

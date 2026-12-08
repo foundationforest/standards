@@ -1,24 +1,24 @@
 // The profile entry's body: what a folder says about itself, and the one body every host reads. Its
 // fields, the standard's (README.md, The profile entry):
 //
-//   { hosts, label?, profileId?, knock?, folderKey?, start?, keys? }
+//   { hosts, label?, knock?, folderKey?, start?, keys? }
 //
-// `hosts` says where the folder lives. `label` and `profileId` are for markets: the profile the
-// folder says it is. `knock` is the folder's knock key: its count, and its public encryption key
-// while it takes knocks. `folderKey` is the count of the folder
-// key locked entries are locked with now. `start` is when the folder started again: nothing dated
-// before it counts. `keys` lists the access keys, each with its two public keys, its rights, its
-// end once it ended, and its note. A market adds its own fields beside these.
+// `hosts` says where the folder lives. `label` is for markets: the label keys/'s recipe took. `knock`
+// is the folder's knock key: its count, and its public encryption key while it takes knocks.
+// `folderKey` is the count of the folder key locked entries are locked with now. `start` is when the
+// folder started again: nothing dated before it counts. `keys` lists the access keys, each with its
+// two public keys, its rights, its end once it ended, and its note. A market adds its own fields
+// beside these.
 //
-// Updates only go one way (checkUpdate), so two profile entries made apart always merge into one
-// every host takes (notes.ts).
+// Updates only go one way (checkUpdate), so two profile entries made apart, neither a delete, merge
+// into one every host takes (notes.ts). A host runs checkUpdate; a reader does not.
 
-import { ENCRYPTION_KEY_LENGTH, SIGNING_KEY_LENGTH, profileIdNumber } from '@foundationforest/keys'
+import { ENCRYPTION_KEY_LENGTH, SIGNING_KEY_LENGTH } from '@foundationforest/keys'
 import { bytesOf } from './bytes.ts'
 import type { Body, Entry } from './entry.ts'
 import { fail } from './fail.ts'
 
-/** A profile entry names 1 to MAX_HOSTS hosts. */
+/** A profile entry names 1 to MAX_HOSTS hosts: an app writes every entry to each, and a reader reads each. */
 export const MAX_HOSTS = 8
 /** What a listed access key may do, said in public: these four. A right this code does not know grants nothing. */
 export const RIGHTS = ['read', 'write', 'read-conversations', 'write-conversations'] as const
@@ -33,7 +33,7 @@ export type ListedKey = { id: string; signing: string; encryption?: string; note
 /** The knock key: its count, and its public encryption key while the folder takes knocks. */
 export type ListedKnock = { count: number; key?: string }
 /** A profile entry's body as an app writes it: the standard's fields, and a market's beside them. */
-export type ProfileBody = { hosts: string[]; label?: string; profileId?: string; knock?: ListedKnock; folderKey?: number; start?: number; keys?: ListedKey[]; [field: string]: unknown }
+export type ProfileBody = { hosts: string[]; label?: string; knock?: ListedKnock; folderKey?: number; start?: number; keys?: ListedKey[]; [field: string]: unknown }
 
 const KEY_ID = /^[0-9a-f]{32}$/
 const KEY_FIELDS = new Set(['id', 'signing', 'encryption', 'note', 'rights', 'end'])
@@ -41,14 +41,6 @@ const KNOCK_FIELDS = new Set(['count', 'key'])
 const isObject = (v: unknown): v is { [key: string]: unknown } => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 1
 const isTime = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
-const isProfileId = (v: unknown): boolean => {
-  try {
-    profileIdNumber(v as string)
-    return true
-  } catch {
-    return false
-  }
-}
 
 /** Whether a URL is https, or http on loopback, for tests: what a host's origin is, and every hop of a file read. */
 export function isHttpsOrLoopback(u: URL): boolean {
@@ -79,7 +71,6 @@ export function checkProfileBody(body: Body, time: number): void {
   for (const url of hosts) if (typeof url !== 'string' || normalizeOrigin(url) !== url) fail('profile', 'each host is an origin, https (http only on loopback)')
   if (new Set(hosts).size !== hosts.length) fail('profile', 'hosts repeat')
   if ('label' in body && typeof body.label !== 'string') fail('profile', 'label is text')
-  if ('profileId' in body && !isProfileId(body.profileId)) fail('profile', 'profileId is a profile id: 32 bytes in base58, a number below BN254_R')
   if ('knock' in body) {
     const knock = body.knock
     if (!isObject(knock) || Object.keys(knock).some((f) => !KNOCK_FIELDS.has(f)) || !isCount(knock.count)) fail('profile', 'knock is { count, key? }, the count a whole number from 1')
@@ -92,6 +83,8 @@ export function checkProfileBody(body: Body, time: number): void {
   const seen = new Set<string>()
   for (const item of body.keys) {
     if (!isObject(item)) fail('profile', 'a listed key is an object')
+    // A field this code does not know could change what the key may do, which the update rules compare.
+    for (const field of Object.keys(item)) if (!KEY_FIELDS.has(field)) fail('profile', `a listed key has no field ${field}`)
     if (typeof item.id !== 'string' || !KEY_ID.test(item.id)) fail('profile', "a listed key's id is 32 lower-case hex characters")
     if (seen.has(item.id)) fail('profile', 'a key is listed once')
     seen.add(item.id)
@@ -104,19 +97,9 @@ export function checkProfileBody(body: Body, time: number): void {
   }
 }
 
-/** Every key a profile entry's body lists, as listed: the rules of an update compare these. */
-function listed(body: Body): Map<string, { [key: string]: unknown }> {
-  const items: unknown[] = Array.isArray(body.keys) ? body.keys : []
-  return new Map(items.filter(isObject).map((k) => [k.id as string, k]))
-}
-
-/**
- * The access keys a profile entry's body lists that count, ended ones among them: each whose every
- * field this code knows. A key with a field it does not know counts for nothing: the field could
- * be a limit it would skip.
- */
+/** The access keys a profile entry's body lists, ended ones among them. */
 export function keysOf(body: Body | undefined): ListedKey[] {
-  return [...listed(body ?? {}).values()].filter((k): k is ListedKey => Object.keys(k).every((f) => KEY_FIELDS.has(f)))
+  return Array.isArray(body?.keys) ? (body.keys.filter(isObject) as ListedKey[]) : []
 }
 
 /** The hosts a profile entry's body names; none when there is none, or it is a delete. */
@@ -140,11 +123,16 @@ export function knockOf(body: Body | undefined): ListedKnock | null {
   return isObject(knock) && isCount(knock.count) ? (knock as ListedKnock) : null
 }
 
+/** Whether a key listed twice has the same public keys: the same signing key, and the same encryption key or, once ended, none. */
+export function sameKeys(was: ListedKey, now: ListedKey): boolean {
+  return now.signing === was.signing && (now.encryption === was.encryption || (now.end !== undefined && now.encryption === undefined))
+}
+
 /**
  * Whether `next` may follow `held` at `profile` on a host that holds `held`. Throws HostError
  * `backward` where it would go back:
  *
- * - every key `held` lists, `next` lists with the same signing key, and every right it had;
+ * - every key `held` lists, `next` lists with the same public keys (sameKeys), and every right it had;
  * - a key `held` ended, `next` ends no later;
  * - `start`, `folderKey` and the knock key's count are each the same or higher;
  * - after a delete, the next profile entry starts after the delete's time.
@@ -160,14 +148,14 @@ export function checkUpdate(held: Entry, next: Entry): void {
     if (startOf(now) <= held.fields.time) fail('backward', 'after a delete, a profile entry starts later than the delete')
     return
   }
-  const keys = listed(now)
-  for (const [id, old] of listed(was)) {
-    const key = keys.get(id)
-    if (!key) fail('backward', `key ${id} is no longer listed: end it instead`)
-    if (key.signing !== old.signing) fail('backward', `key ${id} changed its signing key`)
-    const rights = new Set(key.rights as string[])
-    if ((old.rights as string[]).some((r) => !rights.has(r))) fail('backward', `key ${id} lost a right: rights are only added`)
-    if ('end' in old && !((key.end as number | undefined) !== undefined && (key.end as number) <= (old.end as number))) fail('backward', `key ${id} ended: it stays ended, at the same time or earlier`)
+  const keys = new Map(keysOf(now).map((k) => [k.id, k]))
+  for (const old of keysOf(was)) {
+    const key = keys.get(old.id)
+    if (!key) fail('backward', `key ${old.id} is no longer listed: end it instead`)
+    if (!sameKeys(old, key)) fail('backward', `key ${old.id} changed its public keys: an id keeps its keys`)
+    const rights = new Set(key.rights)
+    if (old.rights.some((r) => !rights.has(r))) fail('backward', `key ${old.id} lost a right: rights are only added`)
+    if (old.end !== undefined && !(key.end !== undefined && key.end <= old.end)) fail('backward', `key ${old.id} ended: it stays ended, at the same time or earlier`)
   }
   if (startOf(now) < startOf(was)) fail('backward', 'start moved earlier')
   if (folderKeyOf(now) < folderKeyOf(was)) fail('backward', "the folder key's count went down")

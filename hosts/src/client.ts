@@ -1,36 +1,35 @@
-// Talking to hosts over HTTP: write entries and read them back; upload and fetch files; add items
-// to a conversation and read them back; leave knocks, raise flags, list and remove a folder's
-// knocks. Every entry, item and knock read is checked here, and every file's bytes hashed, whatever
-// host they came from: a reader trusts no host. A file read follows a host's redirects itself, a few
-// at most, each through the caller's fetch (getFile).
+// Talking to hosts over HTTP: write entries and read them back; upload and fetch files. Every entry
+// read is checked here, and every file's bytes hashed, whatever host they came from: a reader trusts
+// no host. A file read follows a host's redirects itself, a few at most, each through the caller's
+// fetch (getFile).
 //
-// How many entries, items, knocks or flags a request or a page holds is each host's choice, and this
-// handles any: a request a host finds too big is sent again in halves, and a page is read row by
-// row, however long. How large an entry or a file to take is each host's own choice, and each
+// How many entries a request or a page holds is each host's choice, and this handles any: a request
+// a host finds too big is sent again in halves (sendUnits), and a page is read row by row, however
+// long (readPages). How large an entry or a file to take is each host's own choice, and each
 // reader's: this skips what is larger than it is told to take, MAX_ENTRY_READ and MAX_FILE_READ
 // unless told otherwise. A host that answers busy is waited on, a short while at most, and sent the
-// same request once more (send).
+// same request once more (send). A package built on hosts (conversations/) sends and reads its own
+// requests with these.
 
 import { sha256 } from '@noble/hashes/sha2.js'
-import { concat, hex, idBytesOf, readU32, utf8 } from './bytes.ts'
-import { CODES, type Code } from './codes.ts'
-import { type ConversationView, type Item, type ItemRow, type ProfileOf, readItem, viewConversation } from './conversations.ts'
+import { concat, hex, readU32 } from './bytes.ts'
+import { CODES } from './codes.ts'
 import { type Entry, readEntry } from './entry.ts'
-import { HostError, fail } from './fail.ts'
+import { HostError } from './fail.ts'
 import { fileOf } from './files.ts'
-import { type Flag, type Knock, type UnlockedKnock, flagsFor, knock, readKnock, unlockKnock } from './knocks.ts'
-import { hostsOf, isHttpsOrLoopback } from './profile.ts'
-import { type Signed, parseText, readBlocks } from './signed.ts'
+import { isHttpsOrLoopback } from './profile.ts'
 import { type View, viewFolder } from './view.ts'
 
 /**
- * A host's answer to one entry, item, knock or flag of a request: its place in the request, the
- * entry's id or the item's number there, and why not if not taken.
+ * A host's answer to one unit of a request, an entry or what a package built on hosts sends: its
+ * place in the request, the entry's id there (or the number a package's unit was given), and why not
+ * if not taken.
  */
 export type Result = { i: number; id?: string; number?: number; ok: boolean; error?: string; message?: string }
 /** What to read: after a cursor; one folder's, and only the paths asked under it, if asked. */
 export type ReadOptions = { after?: number; folder?: string; paths?: string[] }
-export type WriteOutcome = { host: string; status: number; results: Result[]; error?: string }
+/** What one host made of a write: its status and its results; or, where it could not be reached, status 0 and `unreachable`, with why. */
+export type WriteOutcome = { host: string; status: number; results: Result[]; error?: string; message?: string }
 
 /** The content type of a request or a page of entries: entries back to back, each three blocks with their lengths. */
 export const ENTRIES_TYPE = 'application/octet-stream'
@@ -73,69 +72,29 @@ export type WriteHow = Reach & { payment?: Payment }
 
 /** Write entries to each host: each of the hosts the folder's profile entry names. A host that fails does not stop the others. */
 export async function write(hosts: string[], entries: Entry[], how: WriteHow = {}): Promise<WriteOutcome[]> {
-  return sendAll(hosts, '/v1/entries', entries.map((e) => e.bytes), joinBytes, how)
+  return sendUnits(hosts, '/v1/entries', entries.map((e) => e.bytes), how)
 }
-
-/** Add items to a conversation at its host (POST /v1/items): anyone may, and a host may charge. Each result taken carries the item's number there. */
-export async function addItems(host: string, items: Item[], how: WriteHow = {}): Promise<WriteOutcome> {
-  return (await sendAll([host], '/v1/items', items.map((i) => i.bytes), joinBytes, how))[0]!
-}
-
-/** Leave knocks at each host (POST /v1/knocks): each of the hosts the folder they are for names. Anyone may, and a host may charge. */
-export async function leaveKnocks(hosts: string[], knocks: Knock[], how: WriteHow = {}): Promise<WriteOutcome[]> {
-  return sendAll(hosts, '/v1/knocks', knocks.map((k) => k.bytes), joinBytes, how)
-}
-
-/** Raise flags at each host (POST /v1/flags): each of the hosts the folders they are for name. Anyone who knows a knock id may; it costs nothing. */
-export async function raiseFlags(hosts: string[], flags: Flag[], how: Reach = {}): Promise<WriteOutcome[]> {
-  return sendAll(hosts, '/v1/flags', flags, (units) => ({ type: 'application/json', body: utf8(JSON.stringify(units)) }), how)
-}
-
-/** What knocking or flagging one member came to: at each host its profile entry names, or why nothing was sent. */
-export type MemberOutcome = { folder: string; outcomes: WriteOutcome[]; error?: string }
 
 /**
- * Knock every member, the starter's own folder included: from each member's current profile entry, a
- * knock locked to the knock key it lists, left at every host it names. A folder that takes no knocks
- * gets none (`closed`).
+ * One POST to `path` at each host, the same units to each, as `encode` carries them (blocks back to
+ * back unless told otherwise); one a host finds too big, again in halves (post). A host that cannot
+ * be reached does not stop the others: its outcome says `unreachable`.
  */
-export async function knockMembers(key: Uint8Array, host: string, profiles: Entry[], how: WriteHow = {}): Promise<MemberOutcome[]> {
-  return Promise.all(
-    profiles.map(async (profile): Promise<MemberOutcome> => {
-      const folder = profile.fields.folder
-      let k: Knock
-      try {
-        k = await knock(key, host, profile)
-      } catch (err) {
-        if (!(err instanceof HostError)) throw err
-        return { folder, outcomes: [], error: err.code }
-      }
-      return { folder, outcomes: await leaveKnocks(hostsOf(profile.fields.body), [k], how) }
-    }),
-  )
-}
-
-/** Raise every member's flag for a conversation, the writer's own included, at every host its current profile entry names. */
-export async function flagMembers(key: Uint8Array, profiles: Entry[], how: Reach = {}): Promise<MemberOutcome[]> {
-  const flags = await flagsFor(key, profiles.map((p) => p.fields.folder))
-  return Promise.all(profiles.map(async (profile, i) => ({ folder: profile.fields.folder, outcomes: await raiseFlags(hostsOf(profile.fields.body), [flags[i]!], how) })))
-}
-
-/** One request to each host, the same units to each. A host that fails does not stop the others. */
-async function sendAll<T>(hosts: string[], path: string, units: T[], encode: Encode<T>, how: WriteHow): Promise<WriteOutcome[]> {
+export async function sendUnits<T = Uint8Array>(hosts: string[], path: string, units: T[], how: WriteHow & { encode?: Encode<T> } = {}): Promise<WriteOutcome[]> {
+  const encode = how.encode ?? (joinBytes as unknown as Encode<T>)
   return Promise.all(
     hosts.map(async (host): Promise<WriteOutcome> => {
       try {
         return { host, ...(await post(host, path, units, encode, how)) }
       } catch (err) {
-        return { host, status: 0, results: [], error: (err as Error).message }
+        return { host, status: 0, results: [], error: 'unreachable', message: (err as Error).message }
       }
     }),
   )
 }
 
 /** How a request carries its units: its content type and its bytes. */
-type Encode<T> = (units: T[]) => { type: string; body: Uint8Array }
+export type Encode<T> = (units: T[]) => { type: string; body: Uint8Array }
 const joinBytes: Encode<Uint8Array> = (units) => ({ type: ENTRIES_TYPE, body: concat(...units) })
 
 /**
@@ -144,7 +103,7 @@ const joinBytes: Encode<Uint8Array> = (units) => ({ type: ENTRIES_TYPE, body: co
  * the same request goes once more, its payment header included; the request's signal, if any, ends
  * the wait too. Any other answer, a longer wait, or busy again, is given as it is.
  */
-async function send(get: typeof fetch, url: string, init: RequestInit): Promise<Response> {
+export async function send(get: typeof fetch, url: string, init: RequestInit): Promise<Response> {
   const res = await get(url, init)
   const wait = busyWait(res)
   if (wait === undefined) return res
@@ -207,7 +166,11 @@ async function post<T>(host: string, path: string, units: T[], encode: Encode<T>
   return { status: first.status !== 200 ? first.status : second.status, results: [...first.results, ...second.results.map((r) => ({ ...r, i: r.i + half }))] }
 }
 
-export type Page = { entries: Entry[]; cursor: number; refused: Array<{ size: number; reason: string }> }
+/** What a reader refused: each row's size, and the code it was refused with. */
+export type Refused = Array<{ size: number; reason: string }>
+/** What a paged read gave: its rows, the cursor after the last, and the rows it refused. */
+export type Rows<T> = { rows: T[]; cursor: number; refused: Refused }
+export type Page = { entries: Entry[]; cursor: number; refused: Refused }
 
 /**
  * How to read: `maxBytes` is the largest entry taken (MAX_ENTRY_READ when omitted); `timeout` is in
@@ -226,40 +189,81 @@ export type ReadHow = { maxBytes?: number; timeout?: number; fetch?: typeof fetc
  * not a whole number from 0.
  */
 export async function readPage(host: string, options: ReadOptions & ReadHow & { signal?: AbortSignal } = {}): Promise<Page> {
-  const how = { signal: options.signal ?? AbortSignal.timeout(options.timeout ?? READ_TIMEOUT_MS), ...(options.redirect && { redirect: options.redirect }) }
-  const get = options.fetch ?? fetch
-  const after = options.after ?? 0
-  const res = options.folder !== undefined
-    ? await send(get, `${host}/v1/folder`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder: options.folder, ...(options.paths && { paths: options.paths }), after }), ...how })
-    : await send(get, `${host}/v1/entries?after=${after}`, how)
-  if (!res.ok) throw new Error(`${host} answered ${res.status}`)
-  const { rows, cursor, refused } = await rowsOf(res, host, options.maxBytes ?? MAX_ENTRY_READ, (bytes) => {
-    const e = readEntry(bytes)
-    if (options.folder !== undefined && e.fields.folder !== options.folder) throw new HostError('shape', 'not in the folder asked for')
-    return e
-  })
+  const signal = options.signal ?? AbortSignal.timeout(options.timeout ?? READ_TIMEOUT_MS)
+  const { rows, cursor, refused } = await rowsOf(await askEntries(host, options.after ?? 0, signal, options), host, options.maxBytes ?? MAX_ENTRY_READ, entryReader(options.folder))
   return { entries: rows, cursor, refused }
 }
 
-/** A page's rows, each read by `read`, with its cursor; a row `read` throws on, or larger than `max`, is refused. */
-async function rowsOf<T>(res: Response, host: string, max: number, read: (bytes: Uint8Array) => T | Promise<T>): Promise<{ rows: T[]; cursor: number; refused: Page['refused'] }> {
+/** The request for a page of entries after `after`: one folder's, or everyone's. */
+function askEntries(host: string, after: number, signal: AbortSignal, options: Omit<ReadOptions, 'after'> & ReadHow): Promise<Response> {
+  const how = { signal, ...(options.redirect && { redirect: options.redirect }) }
+  const get = options.fetch ?? fetch
+  return options.folder !== undefined
+    ? send(get, `${host}/v1/folder`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder: options.folder, ...(options.paths && { paths: options.paths }), after }), ...how })
+    : send(get, `${host}/v1/entries?after=${after}`, how)
+}
+
+/** A row read as an entry, and refused where it is not the folder's asked for. */
+const entryReader = (folder: string | undefined) => (bytes: Uint8Array) => {
+  const e = readEntry(bytes)
+  if (folder !== undefined && e.fields.folder !== folder) throw new HostError('shape', 'not in the folder asked for')
+  return e
+}
+
+/**
+ * An answer's rows, each read by `read`, with its cursor; a row `read` throws HostError on, or
+ * larger than `max`, is refused, by its code. An answer that is not a 200 throws: a HostError where
+ * its JSON names one of `codes` (CODES unless told otherwise), else an Error. Anything else `read`
+ * throws is a bug, and is thrown too.
+ */
+export async function rowsOf<T>(res: Response, host: string, max: number, read: (bytes: Uint8Array) => T | Promise<T>, codes: readonly string[] = CODES): Promise<Rows<T>> {
+  if (!res.ok) {
+    const answer = (await res.json().catch(() => null)) as { error?: unknown; message?: unknown } | null
+    if (typeof answer?.error === 'string' && codes.includes(answer.error)) throw new HostError(answer.error, String(answer.message ?? ''))
+    throw new Error(`${host} answered ${res.status}`)
+  }
   const cursor = cursorOf(res, host)
   const rows: T[] = []
-  const refused: Page['refused'] = []
+  const refused: Refused = []
   for await (const { bytes, size } of readRows(res, max)) {
     try {
       if (bytes === null) throw new HostError('size', 'larger than this reader takes')
       rows.push(await read(bytes))
     } catch (err) {
-      refused.push({ size, reason: err instanceof HostError ? err.code : 'invalid' })
+      if (!(err instanceof HostError)) throw err
+      refused.push({ size, reason: err.code })
     }
   }
   return { rows, cursor, refused }
 }
 
 /**
- * A response's rows, three blocks each (an entry; or the host's text, then an item or a knock), as
- * they arrive, so a page of any length is read without holding more than one row. A row over `max`
+ * Every page a host gives after a cursor (`after`, 0 when omitted), all within `timeout` ms: `ask`
+ * sends the request for the page after a cursor, and rowsOf reads it, each row by `read`. A page
+ * with rows must move the cursor forward, and an empty one at the cursor ends the read; a host whose
+ * cursor stands still or goes back ends it with an error.
+ */
+export async function readPages<T>(
+  host: string,
+  ask: (after: number, signal: AbortSignal) => Promise<Response>,
+  read: (bytes: Uint8Array) => T | Promise<T>,
+  options: { after?: number; maxBytes?: number; timeout?: number; codes?: readonly string[] } = {},
+): Promise<Rows<T>> {
+  const signal = AbortSignal.timeout(options.timeout ?? READ_TIMEOUT_MS)
+  const out: Rows<T> = { rows: [], cursor: options.after ?? 0, refused: [] }
+  for (;;) {
+    const page = await rowsOf(await ask(out.cursor, signal), host, options.maxBytes ?? MAX_ENTRY_READ, read, options.codes)
+    out.rows.push(...page.rows)
+    out.refused.push(...page.refused)
+    if (!page.rows.length && !page.refused.length && page.cursor === out.cursor) return out
+    if (page.cursor <= out.cursor) throw new Error(`${host} gave a cursor that does not move forward: ${page.cursor} after ${out.cursor}`)
+    out.cursor = page.cursor
+  }
+}
+
+/**
+ * A response's rows, three blocks each (an entry; or, for a package built on hosts, the host's text
+ * then a unit of two blocks), as they arrive, so a page of any length is read without holding more than one row. A row over `max`
  * bytes is not held: it comes out as null, with its size.
  */
 async function* readRows(res: Response, max: number): AsyncGenerator<{ bytes: Uint8Array | null; size: number }> {
@@ -319,177 +323,43 @@ function cursorOf(res: Response, host: string): number {
   return cursor
 }
 
-/**
- * Everything a host holds (for one folder, if asked), page by page, all within `timeout` ms. A
- * page that holds entries must move the cursor forward, and an empty one ends the read; a host
- * whose cursor stands still or goes back ends it with an error.
- */
+/** Everything a host holds (for one folder, if asked), page by page, all within `timeout` ms (readPages). */
 export async function readAll(host: string, options: Omit<ReadOptions, 'after'> & ReadHow = {}): Promise<Page> {
-  const signal = AbortSignal.timeout(options.timeout ?? READ_TIMEOUT_MS)
-  const out: Page = { entries: [], cursor: 0, refused: [] }
-  for (;;) {
-    const page = await readPage(host, { ...options, after: out.cursor, signal })
-    out.entries.push(...page.entries)
-    out.refused.push(...page.refused)
-    const count = page.entries.length + page.refused.length
-    if (!count && page.cursor === out.cursor) return out
-    if (page.cursor <= out.cursor) throw new Error(`${host} gave a cursor that does not move forward: ${page.cursor} after ${out.cursor}`)
-    out.cursor = page.cursor
-  }
+  const { rows, cursor, refused } = await readPages(host, (after, signal) => askEntries(host, after, signal, options), entryReader(options.folder), options)
+  return { entries: rows, cursor, refused }
 }
 
 /**
  * A folder as its hosts show it: the hosts given, then every host its current profile entry names,
  * until no new one turns up; only `paths`, and the profile entry, when asked. A host that fails is
- * skipped, so the others still count, and listed in `failed` with why.
+ * skipped, so the others still count, and listed in `failed` with why. What a host served that the
+ * reader refused, larger than it takes or of a later version, is listed in `refused`, by host, with
+ * its size and code: a folder whose profile entry was refused reads as no folder, and `refused` says
+ * why.
  */
-export async function readFolder(hosts: string[], folder: string, now: number, how: ReadHow & { paths?: string[] } = {}): Promise<View & { failed: Array<{ host: string; error: string }> }> {
+export async function readFolder(hosts: string[], folder: string, now: number, how: ReadHow & { paths?: string[] } = {}): Promise<View & { failed: Array<{ host: string; error: string }>; refused: Array<{ host: string; size: number; reason: string }> }> {
   const read = new Set<string>()
   const found: Entry[] = []
   const failed: Array<{ host: string; error: string }> = []
+  const refused: Array<{ host: string; size: number; reason: string }> = []
   const paths = how.paths && [...new Set(['profile', ...how.paths])]
   for (let next = hosts; next.length; ) {
     for (const host of next) {
       read.add(host)
       try {
-        found.push(...(await readAll(host, { ...how, folder, ...(paths && { paths }) })).entries)
+        const page = await readAll(host, { ...how, folder, ...(paths && { paths }) })
+        found.push(...page.entries)
+        refused.push(...page.refused.map((r) => ({ host, ...r })))
       } catch (err) {
         failed.push({ host, error: (err as Error).message })
       }
     }
     next = viewFolder(folder, found, now).hosts.filter((h) => !read.has(h))
   }
-  return { ...viewFolder(folder, found, now), failed }
+  return { ...viewFolder(folder, found, now), failed, refused }
 }
 
-/** A ProfileOf that reads a folder's current profile entry at the hosts given, and at every host it names (readFolder). */
-export function profileAt(hosts: string[], now: number, how: ReadHow = {}): ProfileOf {
-  return async (folder) => (await readFolder(hosts, folder, now, { ...how, paths: [] })).profile
-}
-
-/** A conversation's items as its host gives them, after a cursor: each with its number there and the host's time. */
-export type ItemPage = { rows: ItemRow[]; cursor: number; refused: Page['refused'] }
-
-/**
- * A conversation's items at its host after a cursor (POST /v1/conversation, the address in the body,
- * not the URL), page by page, all within `timeout` ms. Each row is the host's `{ number, time }`,
- * then the item, checked: one at another address, or whose number is not above the one before, is
- * refused. The cursor is the last number. A host whose cursor stands still or goes back ends the read
- * with an error.
- */
-export async function readItems(host: string, address: string, options: { after?: number } & ReadHow = {}): Promise<ItemPage> {
-  const signal = AbortSignal.timeout(options.timeout ?? READ_TIMEOUT_MS)
-  const out: ItemPage = { rows: [], cursor: options.after ?? 0, refused: [] }
-  for (;;) {
-    let last = out.cursor
-    const res = await send(options.fetch ?? fetch, `${host}/v1/conversation`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address, after: out.cursor }), signal, ...(options.redirect && { redirect: options.redirect }) })
-    if (!res.ok) throw new Error(`${host} answered ${res.status}`)
-    const page = await rowsOf(res, host, options.maxBytes ?? MAX_ENTRY_READ, (bytes): ItemRow => {
-      const { value, rest } = hostText(bytes)
-      if (!isObject(value) || Object.keys(value).length !== 2 || !isWhole(value.number, 1) || !isWhole(value.time, 0)) fail('shape', "an item's row is { number, time }")
-      const item = readItem(rest)
-      if (item.fields.address !== address) fail('shape', 'not at the address asked for')
-      if (value.number <= last) fail('shape', 'its number is not above the one before')
-      last = value.number
-      return { number: value.number, time: value.time, item }
-    })
-    if (next(out, page, host)) return out
-  }
-}
-
-/**
- * A row of a folder's knock list: a knock whole the first time it comes, with when the host took it
- * and its latest flag; after that, each time its flag rises, its knock id and flag time only.
- */
-export type KnockRow = { kind: 'knock'; time: number; flag?: number; knock: Knock } | { kind: 'flag'; id: string; flag: number }
-export type KnockPage = { rows: KnockRow[]; cursor: number; refused: Page['refused'] }
-
-/**
- * A folder's knocks at a host after a cursor (POST /v1/knocks/list?after=), page by page, with one
- * signed list request (listRequest), which a host takes for ten minutes either side of its time.
- * Each knock is checked, and one for another folder refused. Throws HostError where the host
- * refuses the request.
- */
-export async function listKnocks(host: string, request: Signed, options: { after?: number } & ReadHow = {}): Promise<KnockPage> {
-  const signal = AbortSignal.timeout(options.timeout ?? READ_TIMEOUT_MS)
-  const folder = request.value.folder
-  const out: KnockPage = { rows: [], cursor: options.after ?? 0, refused: [] }
-  for (;;) {
-    const res = await send(options.fetch ?? fetch, `${host}/v1/knocks/list?after=${out.cursor}`, { method: 'POST', headers: { 'content-type': ENTRIES_TYPE }, body: new Blob([new Uint8Array(request.bytes)]), signal, ...(options.redirect && { redirect: options.redirect }) })
-    await refusal(res, host)
-    const page = await rowsOf(res, host, options.maxBytes ?? MAX_ENTRY_READ, (bytes): KnockRow => {
-      const { value, rest, blocks } = hostText(bytes)
-      if (isObject(value) && 'knock' in value) {
-        if (Object.keys(value).length !== 2 || !idBytesOf(value.knock) || !isWhole(value.flag, 0) || blocks.some((b) => b.length)) fail('shape', "a flag's row is { knock, flag }, then two empty blocks")
-        return { kind: 'flag', id: value.knock as string, flag: value.flag }
-      }
-      if (!isObject(value) || Object.keys(value).some((f) => f !== 'time' && f !== 'flag') || !isWhole(value.time, 0) || ('flag' in value && !isWhole(value.flag, 0))) fail('shape', "a knock's row is { time, flag? }")
-      const k = readKnock(rest)
-      if (k.fields.to !== folder) fail('shape', 'not for the folder asked for')
-      return { kind: 'knock', time: value.time, ...('flag' in value && { flag: value.flag as number }), knock: k }
-    })
-    if (next(out, page, host)) return out
-  }
-}
-
-/** Remove one of a folder's knocks (POST /v1/knocks/remove), with a signed remove request (removeRequest): its knock id is closed there for good. */
-export async function removeKnock(host: string, request: Signed, how: Reach = {}): Promise<Outcome> {
-  try {
-    const res = await send(how.fetch ?? fetch, `${host}/v1/knocks/remove`, { method: 'POST', headers: { 'content-type': ENTRIES_TYPE }, body: new Blob([new Uint8Array(request.bytes)]), ...(how.redirect && { redirect: how.redirect }) })
-    const answer = (await res.json().catch(() => ({ ok: false }))) as Omit<Outcome, 'host' | 'status'>
-    return { host, status: res.status, ...answer, ok: res.ok && answer.ok }
-  } catch (err) {
-    return { host, status: 0, ok: false, error: 'unreachable', message: (err as Error).message }
-  }
-}
-
-/** A knock opened, and the conversation it leads to as its host shows it. */
-export type OpenedKnock = UnlockedKnock & { view: ConversationView }
-
-/**
- * A knock from a folder's list, opened with the folder's knock secrets (a note's `knockKeys`), and the
- * conversation it leads to, read at the host the knock names. It counts when that conversation has a
- * start that counts and names that host (viewConversation), and the start lists the folder the knock
- * is for. Whoever locked it: the start says who started the conversation. Throws HostError `locked`
- * where it does not open, or leads to no such conversation.
- */
-export async function openKnock(row: { knock: Knock }, knockKeys: Map<number, Uint8Array>, how: ReadHow & { profileOf: ProfileOf }): Promise<OpenedKnock> {
-  const unlocked = await unlockKnock(row.knock, knockKeys)
-  const { rows } = await readItems(unlocked.fields.host, unlocked.address, how)
-  const view = await viewConversation(unlocked.fields.host, rows, unlocked.conversationKey, how.profileOf)
-  if (!view.start) fail('locked', 'the conversation it leads to has no start that counts at the host it names')
-  if (!view.members.includes(row.knock.fields.to)) fail('locked', 'the folder it is for is not a member of the conversation it leads to')
-  return { ...unlocked, view }
-}
-
-const isObject = (v: unknown): v is { [key: string]: unknown } => v !== null && typeof v === 'object' && !Array.isArray(v)
-const isWhole = (v: unknown, min: number): v is number => Number.isSafeInteger(v) && (v as number) >= min
-
-/** A row's first block, the host's text, parsed; the rest of the row, as bytes and as blocks. */
-function hostText(bytes: Uint8Array): { value: unknown; rest: Uint8Array; blocks: Uint8Array[] } {
-  const [text, ...blocks] = readBlocks(bytes, 3) as [Uint8Array, Uint8Array, Uint8Array]
-  return { value: parseText(text).value, rest: bytes.subarray(4 + text.length), blocks }
-}
-
-/** A page added to what was read: true when it ends the read. A page with rows moves the cursor forward, or the read ends with an error. */
-function next<T>(out: { rows: T[]; cursor: number; refused: Page['refused'] }, page: { rows: T[]; cursor: number; refused: Page['refused'] }, host: string): boolean {
-  out.rows.push(...page.rows)
-  out.refused.push(...page.refused)
-  if (!page.rows.length && !page.refused.length && page.cursor === out.cursor) return true
-  if (page.cursor <= out.cursor) throw new Error(`${host} gave a cursor that does not move forward: ${page.cursor} after ${out.cursor}`)
-  out.cursor = page.cursor
-  return false
-}
-
-/** A host's refusal of a signed request, thrown as the HostError it names; any other answer that is not a 200, as an Error. */
-async function refusal(res: Response, host: string): Promise<void> {
-  if (res.ok) return
-  const answer = (await res.json().catch(() => null)) as { error?: unknown; message?: unknown } | null
-  if (typeof answer?.error === 'string' && (CODES as readonly string[]).includes(answer.error)) throw new HostError(answer.error as Code, String(answer.message ?? ''))
-  throw new Error(`${host} answered ${res.status}`)
-}
-
-/** A host's answer to a request about one thing (a file, a knock to remove): ok, or why not. */
+/** A host's answer to a request about one thing (a file, or what a package built on hosts asks): ok, or why not; or, where it could not be reached, status 0 and `unreachable`, with why. */
 export type Outcome = { host: string; status: number; ok: boolean; error?: string; message?: string }
 
 /**

@@ -98,8 +98,9 @@ const isObject = (v: unknown): v is { [key: string]: unknown } => v !== null && 
 /** Every rule of an entry's text. Throws HostError. */
 export function checkFields(value: unknown): asserts value is Fields {
   if (!isObject(value)) fail('shape', 'an entry is an object')
-  for (const key of Object.keys(value)) if (!FIELDS.has(key)) fail('shape', `unknown field ${key}`)
+  // The version first: a later version may have fields this one does not know.
   if (value.v !== VERSION) fail('version', 'v must be 1')
+  for (const key of Object.keys(value)) if (!FIELDS.has(key)) fail('shape', `unknown field ${key}`)
   if (!idBytesOf(value.folder)) fail('shape', 'folder is a folder id: 32 bytes in base58')
   checkPath(value.path)
   if (!Number.isSafeInteger(value.time) || (value.time as number) < 0) fail('time', 'time is whole milliseconds since 1970')
@@ -164,10 +165,17 @@ export function isNewer(a: Entry, b: Entry): boolean {
   return a.id > b.id
 }
 
-/** Did the folder's main key, its public key the folder id, sign the profile entry? */
+// A main key's signature takes about 5 ms to check, so it is checked once per entry object.
+const mainChecked = new WeakMap<Entry, boolean>()
+
+/** Did the folder's main key, its public key the folder id, sign the profile entry? Checked once per entry object. */
 export function checkProfileSignature(e: Entry): boolean {
-  const main = idBytesOf(e.fields.folder)
-  return e.fields.path === PROFILE_PATH && main !== null && checkMain(main, e.signed, e.signature)
+  let ok = mainChecked.get(e)
+  if (ok === undefined) {
+    const main = idBytesOf(e.fields.folder)
+    mainChecked.set(e, (ok = e.fields.path === PROFILE_PATH && main !== null && checkMain(main, e.signed, e.signature)))
+  }
+  return ok
 }
 
 /** Did this signing key, the access key's the profile entry lists, sign the entry? */

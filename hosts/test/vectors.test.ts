@@ -9,15 +9,12 @@ import { test } from 'node:test'
 import { ml_kem768_x25519 } from '@noble/post-quantum/hybrid.js'
 import { slh_dsa_sha2_128f } from '@noble/post-quantum/slh-dsa.js'
 import { base58, base64urlnopad as b64u, hex } from '@scure/base'
-import { knockKey } from '@foundationforest/keys'
 import { aesOpen, keySchedule } from '../../keys/test/hpke.ts'
-import { openItem, readItem } from '../src/conversations.ts'
 import { readEntry } from '../src/entry.ts'
-import { readKnock, unlockKnock } from '../src/knocks.ts'
 import { openEntry } from '../src/locked.ts'
 import { openNote } from '../src/notes.ts'
-import { FOLDER, KEYS, LAPTOP, PHONE, phone } from './fixtures.ts'
-import { CONVERSATION_HOST, LETTERS, vectorEntries, vectors } from './vectors.ts'
+import { KEYS, LAPTOP, PHONE, phone } from './fixtures.ts'
+import { LETTERS, vectorEntries, vectors } from './vectors.ts'
 
 const V = JSON.parse(readFileSync(new URL('./vectors.json', import.meta.url), 'utf8'))
 const made = await vectors()
@@ -161,55 +158,4 @@ test('the framing: four bytes of length, big-endian, before the text and before 
   assert.equal(V.framing.textLength, hex.encode(length(utf8(text).length)))
   assert.equal(V.framing.signedHex, hex.encode(join(length(utf8(text).length), utf8(text), length(0))))
   assert.equal(hex.encode(sha256(hex.decode(V.framing.signedHex))), V.deleted.id)
-})
-
-test("a conversation's address and knock id: HKDF-SHA512 of its key, with an empty salt, with `address` and with `knock/<folder id>`, 32 bytes, in base58", () => {
-  const key = hex.decode(V.conversation.keyHex)
-  assert.equal(base58.encode(derive(key, 'address', 32)), V.conversation.address)
-  assert.equal(base58.encode(derive(key, `knock/${FOLDER}`, 32)), V.conversation.knockId)
-})
-
-test("an item: its outside text names the address; its locked bytes open by hand with the conversation key to signed text, framed as an entry with no locked bytes, with the phone's signature", async () => {
-  const v = V.conversation.message
-  const key = hex.decode(V.conversation.keyHex)
-  assert.deepEqual(JSON.parse(v.text), { address: V.conversation.address, v: 1 })
-  assert.equal(canonicalJson(JSON.parse(v.text)), v.text)
-  const locked = hex.decode(v.lockedHex)
-  const bytes = join(length(utf8(v.text).length), utf8(v.text), length(locked.length), locked)
-  assert.equal(hex.encode(sha256(bytes)), v.bytesSha256)
-  const [text, empty, signature] = split(aesGcmOpen(key, locked), 3) as [Uint8Array, Uint8Array, Uint8Array]
-  assert.equal(new TextDecoder().decode(text), v.inside)
-  assert.equal(empty.length, 0)
-  assert.equal(hex.encode(signature), v.signatureHex)
-  const inside = JSON.parse(v.inside)
-  assert.equal(canonicalJson(inside), v.inside)
-  assert.deepEqual([inside.address, inside.folder, inside.key], [V.conversation.address, V.folder, PHONE])
-  // Ed25519 over what an entry with this text and no locked bytes signs.
-  assert.equal(signature.length, 64)
-  assert.equal(signatureChecks(phone.signing, join(length(text.length), text, length(0)), signature), true)
-  const opened = await openItem(readItem(bytes), key)
-  assert.equal(opened.kind, 'message')
-  assert.equal(opened.signed.text, v.inside)
-})
-
-test('a knock: its outside text names the folder, the knock id and the count; its locked bytes open by hand with knock key 1 to canonical text, no signature: the host and the conversation key, which gives the knock id', async () => {
-  const v = V.conversation.knock
-  const outside = JSON.parse(v.text)
-  assert.deepEqual(outside, { count: 1, knock: V.conversation.knockId, to: V.folder, v: 1 })
-  assert.equal(canonicalJson(outside), v.text)
-  const locked = hex.decode(v.lockedHex)
-  const bytes = join(length(utf8(v.text).length), utf8(v.text), length(locked.length), locked)
-  assert.equal(hex.encode(sha256(bytes)), v.bytesSha256)
-  // keys' lock to knock key 1, opened by hand with its secret.
-  const secret = hex.decode(KEYS.knockKeys[0].secret)
-  const text = new TextDecoder().decode(openOne(locked, secret))
-  assert.equal(text, v.inside)
-  const inside = JSON.parse(text)
-  assert.equal(canonicalJson(inside), text)
-  assert.deepEqual(inside, { conversationKey: b64u.encode(hex.decode(V.conversation.keyHex)), host: CONVERSATION_HOST, v: 1 })
-  // The key inside gives the knock id outside, for the folder outside: nothing else ties the two.
-  assert.equal(base58.encode(derive(b64u.decode(inside.conversationKey), `knock/${outside.to}`, 32)), outside.knock)
-  assert.equal(hex.encode((await knockKey(mainSecret, 1)).secret), KEYS.knockKeys[0].secret)
-  const unlocked = await unlockKnock(readKnock(bytes), new Map([[1, secret]]))
-  assert.equal(unlocked.address, V.conversation.address)
 })

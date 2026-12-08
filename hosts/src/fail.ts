@@ -1,10 +1,11 @@
-// The one error every check throws: a code a host answers with, and why.
+// The one error every check throws: a code a host answers with, and why. A package built on this one
+// throws it with codes of its own too (conversations/), so its code is any text, hosts' by default.
 
 import type { Code } from './codes.ts'
 
-export class HostError extends Error {
-  readonly code: Code
-  constructor(code: Code, message: string) {
+export class HostError<C extends string = Code> extends Error {
+  readonly code: C
+  constructor(code: C, message: string) {
     super(message)
     this.name = 'HostError'
     this.code = code

@@ -7,11 +7,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newKey } from '@foundationforest/keys'
-import { addItems, flagMembers, knockMembers, listKnocks, openKnock, profileAt, readItems, write } from '../src/client.ts'
-import { addressOf, messageItem, startItem, viewConversation } from '../src/conversations.ts'
-import { type Body, profileEntry } from '../src/entry.ts'
-import { listRequest } from '../src/knocks.ts'
-import { giveNotes, listKey, listKnock, openNote } from '../src/notes.ts'
+import { addItems, flagMembers, knockMembers, listKnocks, openKnock, profileAt, readItems, write } from './lib.ts'
+import { addressOf, messageItem, startItem, viewConversation } from './lib.ts'
+import { type Body, profileEntry } from './lib.ts'
+import { giveNotes, listKey, listKnock, openNote } from './lib.ts'
 import { FOLDER, OTHER_FOLDER, PHONE, STUDENT, asPhone, asStudent, main, other, phone, student } from './fixtures.ts'
 import { startHost } from './helpers.ts'
 
@@ -41,8 +40,8 @@ test('a conversation over two hosts: the start, knocks at every host, messages, 
   )
 
   // The student lists its knocks at B, and opens the one there with the knock secret its note holds.
-  const studentList = listRequest(asStudent, Date.now())
-  const atB = await listKnocks(b.url, studentList)
+  const studentAt = Date.now()
+  const atB = await listKnocks(b.url, asStudent, studentAt)
   assert.equal(atB.rows.length, 1)
   const row = atB.rows[0]!
   assert.ok(row.kind === 'knock')
@@ -55,15 +54,15 @@ test('a conversation over two hosts: the start, knocks at every host, messages, 
   assert.equal(opened.view.items.length, 1)
 
   // The student answers at the conversation's host, then raises every member's flag.
-  const tutorList = listRequest(asPhone, Date.now())
-  const before = await listKnocks(a.url, tutorList)
+  const tutorAt = Date.now()
+  const before = await listKnocks(a.url, asPhone, tutorAt)
   const answer = await addItems(opened.fields.host, [await messageItem(asStudent, opened.conversationKey, { text: 'Thursday at 5?' }, Date.now())])
   assert.equal(answer.results[0]!.number, 2)
   const flagged = await flagMembers(opened.conversationKey, [tutor, pupil])
   assert.ok(flagged.every((m) => m.outcomes.every((o) => o.results.every((r) => r.ok))))
 
   // The tutor sees its knock's flag rise at A, as the knock id and flag time only, and reads what is new.
-  const since = await listKnocks(a.url, tutorList, { after: before.cursor })
+  const since = await listKnocks(a.url, asPhone, tutorAt, { after: before.cursor })
   assert.deepEqual(since.rows.map((r) => r.kind), ['flag'])
   const news = await readItems(a.url, await addressOf(K), { after: 1 })
   assert.deepEqual(news.rows.map((r) => r.number), [2])
@@ -76,7 +75,7 @@ test('a conversation over two hosts: the start, knocks at every host, messages, 
   await addItems(a.url, [await messageItem(asPhone, K, { text: 'Thursday at 5.' }, Date.now())])
   await flagMembers(K, [tutor, pupil])
   for (const at of [b.url, a.url]) {
-    const page = await listKnocks(at, studentList)
+    const page = await listKnocks(at, asStudent, studentAt)
     assert.deepEqual(page.rows.map((r) => [r.kind, r.flag !== undefined]), [['knock', true]], 'from the start: the knock whole, once, with its latest flag')
   }
 })

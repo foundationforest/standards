@@ -55,7 +55,7 @@ export function fileOf(bytes: Uint8Array, type: string): FileName {
   return name
 }
 
-/** One item's hash, type and size, the fields every file name has. */
+/** A file name's hash, type and size, the fields every one has. */
 function checkName(file: { [key: string]: unknown }): void {
   if (typeof file.sha256 !== 'string' || !SHA256.test(file.sha256)) fail('files', 'sha256 is 64 characters of lowercase hex')
   if (!isMediaType(file.type)) fail('files', 'type is type/subtype in lower case, at most 255 characters')
@@ -72,7 +72,7 @@ export function checkFiles(value: unknown, locked = false): asserts value is Fil
   for (const file of value as unknown[]) {
     if (!isObject(file) || Object.keys(file).some((f) => !FIELDS.includes(f))) fail('files', 'a file is { sha256, type, size } and nothing else')
     checkName(file)
-    if (locked && file.type !== LOCKED_FILE_TYPE) fail('files', `a locked entry, or an item, names locked files only, each of type ${LOCKED_FILE_TYPE}`)
+    if (locked && file.type !== LOCKED_FILE_TYPE) fail('files', `what is locked names locked files only, each of type ${LOCKED_FILE_TYPE}`)
   }
 }
 

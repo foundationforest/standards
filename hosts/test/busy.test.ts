@@ -4,14 +4,11 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { newKey } from '@foundationforest/keys'
 import { utf8 } from '../src/bytes.ts'
-import { type WriteOutcome, addItems, fetchFile, leaveKnocks, listKnocks, raiseFlags, readAll, readFolder, readItems, readPage, removeKnock, upload, write } from '../src/client.ts'
-import { addressOf, startItem } from '../src/conversations.ts'
+import { type WriteOutcome, fetchFile, readAll, readFolder, readPage, upload, write } from '../src/client.ts'
 import { type Body, entry, profileEntry } from '../src/entry.ts'
 import { fileOf } from '../src/files.ts'
-import { flagsFor, knock, listRequest, removeRequest } from '../src/knocks.ts'
-import { giveNotes, listKey, listKnock } from '../src/notes.ts'
+import { giveNotes, listKey } from '../src/notes.ts'
 import { FOLDER, PHONE, asPhone, listingBody, main, phone } from './fixtures.ts'
 import { startHost } from './helpers.ts'
 
@@ -23,13 +20,7 @@ test('each call that sends a request, its host busy once, waits and sends it onc
   const now = Date.now()
   const photo = utf8('a photo')
   const name = fileOf(photo, 'image/png')
-  const rights = ['write', 'read-conversations', 'write-conversations'] as const
-  const profile = profileEntry(main, await giveNotes(main.secret, { hosts: [h.url], knock: (await listKnock(main.secret, 1)) as Body, keys: [listKey(phone, PHONE, [...rights])] as unknown as Body[] }), now)
-  const K = newKey()
-  const start = await startItem(asPhone, K, h.url, [FOLDER], now)
-  const k = await knock(K, h.url, profile)
-  const flags = await flagsFor(K, [FOLDER])
-  const address = await addressOf(K)
+  const profile = profileEntry(main, await giveNotes(main.secret, { hosts: [h.url], keys: [listKey(phone, PHONE, ['write'])] as unknown as Body[] }), now)
   /** The call, its host busy for the first request: what it gives came from the request sent once more. */
   const busy = async <T>(call: () => Promise<T>): Promise<T> => {
     h.busy = 0
@@ -39,16 +30,10 @@ test('each call that sends a request, its host busy once, waits and sends it onc
   }
   taken(await busy(() => write([h.url], [profile, entry(asPhone, 'listing/a', listingBody('a'), now, [name])])))
   assert.equal((await busy(() => upload([h.url], photo, 'image/png')))[0]!.ok, true)
-  taken([await busy(() => addItems(h.url, [start]))])
-  taken(await busy(() => leaveKnocks([h.url], [k])))
-  taken(await busy(() => raiseFlags([h.url], flags)))
   assert.equal((await busy(() => readPage(h.url, { folder: FOLDER }))).entries.length, 2)
   assert.equal((await busy(() => readAll(h.url))).entries.length, 2)
   assert.deepEqual((await busy(() => readFolder([h.url], FOLDER, now))).failed, [])
-  assert.equal((await busy(() => readItems(h.url, address))).rows.length, 1)
-  assert.equal((await busy(() => listKnocks(h.url, listRequest(asPhone, Date.now())))).rows.length, 1)
   assert.deepEqual((await busy(() => fetchFile([h.url], name.sha256)))?.bytes, photo)
-  assert.equal((await busy(() => removeKnock(h.url, removeRequest(asPhone, k.fields.knock, Date.now())))).ok, true)
 })
 
 test('a call waits as long as the host asks, within its read timeout', async (t) => {

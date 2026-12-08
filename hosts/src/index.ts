@@ -1,8 +1,10 @@
 // Forest hosts: folders on open hosts, each at its main key. Runs in a browser or in Node. See README.md.
+// What conversations/ builds on is exported here too: the byte and text readers, the intake's
+// refusal, and the client's send and paging.
 
 export { CODES, type Code } from './codes.ts'
 export { HostError } from './fail.ts'
-export { type Json, canonical, parseCanonical } from './canonical.ts'
+export { type Json, canonical, checkValue, parseCanonical } from './canonical.ts'
 export {
   KEY_ID,
   MAX_FUTURE_MS,
@@ -50,46 +52,9 @@ export { type NoteContents, endKey, giveNotes, listKey, listKnock, makeNote, mer
 export { type Ignored, type View, liveContent, viewFolder } from './view.ts'
 export { type Opened, lockFile, lockedEntry, openEntry, openFile } from './locked.ts'
 export { FILE_KEY, LOCKED_FILE_TYPE, MEDIA_TYPE, type FileName, type LockedFile, checkFiles, checkLockedFiles, fileOf, isMediaType, lockedFileName } from './files.ts'
-export { type Signed, blocks, readSigned, signText, splitUnits } from './signed.ts'
-export { type Answer, type Here, checkEntryIn, checkKnockIn, checkKnocksRequest, refusal } from './intake.ts'
-export {
-  type ConversationView,
-  type IgnoredItem,
-  type Item,
-  type ItemFields,
-  type ItemRow,
-  type MessageFields,
-  type OpenedItem,
-  type ProfileOf,
-  type StartFields,
-  addressOf,
-  checkItemFields,
-  checkWriter,
-  knockIdOf,
-  messageItem,
-  openItem,
-  readItem,
-  startItem,
-  viewConversation,
-} from './conversations.ts'
-export {
-  type Flag,
-  type Knock,
-  type KnockFields,
-  type KnockInside,
-  type KnocksRequestFields,
-  type UnlockedKnock,
-  REQUEST_WINDOW_MS,
-  checkFlag,
-  checkKnockFields,
-  flagsFor,
-  knock,
-  listRequest,
-  readKnock,
-  readKnocksRequest,
-  removeRequest,
-  unlockKnock,
-} from './knocks.ts'
+export { blocks, readBlocks, splitUnits } from './signed.ts'
+export { bytesOf, fromUtf8, idBytesOf } from './bytes.ts'
+export { type Answer, type Here, checkEntryIn, elsewhere, refusal } from './intake.ts'
 export {
   ENTRIES_TYPE,
   MAX_BUSY_WAIT_MS,
@@ -97,35 +62,27 @@ export {
   MAX_FILE_READ,
   MAX_FILE_REDIRECTS,
   READ_TIMEOUT_MS,
-  type ItemPage,
-  type KnockPage,
-  type KnockRow,
-  type MemberOutcome,
-  type OpenedKnock,
+  type Encode,
   type Outcome,
   type Page,
   type Payment,
   type Reach,
   type ReadHow,
   type ReadOptions,
+  type Refused,
   type Result,
+  type Rows,
   type WriteHow,
   type WriteOutcome,
-  addItems,
   fetchFile,
-  flagMembers,
   getFile,
-  knockMembers,
-  leaveKnocks,
-  listKnocks,
-  openKnock,
-  profileAt,
-  raiseFlags,
   readAll,
   readFolder,
-  readItems,
   readPage,
-  removeKnock,
+  readPages,
+  rowsOf,
+  send,
+  sendUnits,
   upload,
   write,
 } from './client.ts'

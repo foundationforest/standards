@@ -1,12 +1,16 @@
-// Hosts: taking an entry in, step by step with its code; what a host drops; the rule that a host
-// takes entries only for a folder that names it; and the host API over HTTP, read through the client.
+// Hosts: taking an entry in, step by step with its code; what a host drops; holding a folder, which
+// a host does while its profile entry there names it, keeping nothing else of one it does not hold;
+// and the host API over HTTP, read through the client.
 
 import assert from 'node:assert/strict'
 import { after, before, describe, test } from 'node:test'
 import { MAIN_SIGNATURE_LENGTH, sign } from '@foundationforest/keys'
-import { concat } from '../src/bytes.ts'
-import { readAll, readFolder, readPage, write } from '../src/client.ts'
-import { type Entry, type Fields, entry, signEntry } from '../src/entry.ts'
+import { concat, utf8 } from '../src/bytes.ts'
+import { readAll, readFolder, readPage, readPages, upload, write } from '../src/client.ts'
+import { type Entry, type Fields, entry, profileEntry, signEntry } from '../src/entry.ts'
+import { HostError } from '../src/fail.ts'
+import { fileOf } from '../src/files.ts'
+import { refusal } from '../src/intake.ts'
 import { endKey } from '../src/notes.ts'
 import { viewFolder } from '../src/view.ts'
 import { FOLDER, HOST, HOST_B, LAPTOP, MINUTE, PHONE, T0, asLaptop, asPhone, laptop, listed, listingBody, main, profile, profileBody } from './fixtures.ts'
@@ -84,20 +88,48 @@ describe('taking an entry in', () => {
   })
 })
 
-describe('a host takes entries only for a folder whose profile entry there names it', () => {
-  test('an old profile entry planted at a fresh host does not name it: nothing else gets in', async () => {
-    const atB = profile(profileBody('calculus', { hosts: [HOST_B], keys: [listed(['write'])] }), T0)
+describe('a host holds a folder while its profile entry there names it, and keeps nothing else of one it does not hold', () => {
+  const avatar = utf8('an avatar')
+  const avatarName = fileOf(avatar, 'image/png')
+
+  test('an old profile entry planted at a fresh host does not name it: no other entry gets in, and no file, the ones it names included', async () => {
+    const atB = profileEntry(main, profileBody('calculus', { hosts: [HOST_B], keys: [listed(['write'])] }), T0, [avatarName])
     const fresh = host(HOST)
     await taken(fresh, atB)
+    assert.equal(fresh.holds(FOLDER), false)
     assert.deepEqual(await give(fresh, entry(asPhone, 'listing/a', listingBody('a'), T0)), ['elsewhere'])
+    assert.equal((await fresh.upload(avatarName.sha256, 'image/png', avatar)).error, 'unnamed')
   })
 
-  test('a host the folder has left takes its new profile entry, and nothing new besides', async () => {
+  test('a host the folder has left keeps its new profile entry and nothing else, so an older one cannot come back; coming back is joining, with every entry and file sent again', async () => {
     const h = host(HOST)
-    await taken(h, p0)
-    const left = profile(profileBody('calculus', { hosts: [HOST_B], keys: [listed(['write']), listed(['read'], laptop, LAPTOP)] }), T0 + 1)
+    const photo = utf8('a photo')
+    const listing = entry(asPhone, 'listing/a', listingBody('a'), T0, [fileOf(photo, 'image/png')])
+    const photoHash = listing.fields.files![0]!.sha256
+    await taken(h, p0, listing)
+    assert.equal((await h.upload(photoHash, 'image/png', photo)).ok, true)
+    const keys = [listed(['write']), listed(['read'], laptop, LAPTOP)]
+    const left = profileEntry(main, profileBody('calculus', { hosts: [HOST_B], keys }), T0 + 1, [avatarName])
     await taken(h, left)
+    assert.equal(h.holds(FOLDER), false)
+    assert.deepEqual(ids(h.held(FOLDER)), [left.id], 'the listing goes; the profile entry stays')
+    assert.equal(await h.fetchFile(photoHash), undefined, 'the file only the listing named goes')
+    assert.equal((await h.upload(avatarName.sha256, 'image/png', avatar)).error, 'unnamed', 'the profile entry that left names no file the host takes')
+    assert.deepEqual(await give(h, p0), ['older'], 'the profile entry that named it cannot come back')
     assert.deepEqual(await give(h, entry(asPhone, 'listing/a', listingBody('a'), T0 + 2)), ['elsewhere'])
+    const back = profile(profileBody('calculus', { keys }), T0 + 3)
+    await taken(h, back)
+    assert.equal(h.holds(FOLDER), true)
+    assert.deepEqual(ids(h.held(FOLDER)), [back.id], 'nothing it dropped comes back of itself')
+    const again = entry(asPhone, 'listing/a', listingBody('a'), T0 + 3, listing.fields.files)
+    await taken(h, again)
+    assert.equal(await h.fetchFile(photoHash), undefined, 'a file comes back only when sent again')
+    assert.equal((await h.upload(photoHash, 'image/png', photo)).ok, true)
+  })
+
+  test('a test host with no origin, given none and not listening, would hold no folder: it throws rather than take an entry and drop it', async () => {
+    const h = new TestHost({ now: () => T0 + MINUTE })
+    await assert.rejects(h.accept(p0.bytes), /no origin/)
   })
 })
 
@@ -140,10 +172,13 @@ describe('the host API over HTTP', () => {
     }
   })
 
-  test('a reader skips an entry larger than it takes, unread, and takes the rest', async () => {
+  test('a reader skips an entry larger than it takes, unread, and takes the rest; readFolder says what it refused, and from which host', async () => {
     const page = await readPage(h1.url, { folder: FOLDER, maxBytes: 10_000 })
     assert.deepEqual(page.refused.map((r) => r.reason), ['size'], "the profile entry is over 17 KB, its main key's signature alone")
     assert.equal(page.entries.length, 2)
+    const v = await readFolder([h1.url], FOLDER, T0 + MINUTE, { maxBytes: 10_000 })
+    assert.equal(v.profile, null, 'with its profile entry refused, the folder reads as none')
+    assert.deepEqual(v.refused.map((r) => [r.host, r.reason]), [[h1.url, 'size']], 'and refused says why')
   })
 
   test('a read with a field the host does not know, or no folder, is answered 400; a request whose blocks do not add up, 400', async () => {
@@ -183,5 +218,23 @@ describe('the host API over HTTP', () => {
     const v = await readFolder([h1.url, 'http://127.0.0.1:9'], FOLDER, clock.now())
     assert.deepEqual(v.failed.map((f) => f.host), ['http://127.0.0.1:9'])
     assert.equal(v.current.get('listing/maths')?.id, maths.id)
+  })
+
+  test('a host that cannot be reached is `unreachable` to a write and an upload, and the others still get theirs', async () => {
+    const maths = (await readAll(h1.url, { folder: FOLDER })).entries.find((e) => e.fields.path === 'listing/maths')!
+    const outcomes = await write(['http://127.0.0.1:9', h1.url], [maths])
+    assert.deepEqual(outcomes.map((o) => [o.status, o.error]), [[0, 'unreachable'], [200, undefined]])
+    const [down] = await upload(['http://127.0.0.1:9'], utf8('x'), 'text/plain')
+    assert.deepEqual([down!.status, down!.ok, down!.error], [0, false, 'unreachable'])
+  })
+
+  test('a bug is no refusal: what is not a HostError is thrown again, by a host and by a reader', async () => {
+    assert.deepEqual(refusal(new HostError('shape', 'no')), { ok: false, error: 'shape', message: 'no' })
+    assert.throws(() => refusal(new TypeError('a bug')), TypeError)
+    const bytes = (await readAll(h1.url, { folder: FOLDER })).entries[0]!.bytes
+    const serving: (after: number) => Promise<Response> = async (after) => new Response(after ? new Uint8Array() : new Blob([new Uint8Array(bytes)]), { headers: { 'forest-cursor': '1' } })
+    await assert.rejects(readPages('https://host.example', serving, () => { throw new TypeError('a bug') }), TypeError)
+    const read = await readPages('https://host.example', serving, () => { throw new HostError('shape', 'refused') })
+    assert.deepEqual(read.refused.map((r) => r.reason), ['shape'])
   })
 })

@@ -96,16 +96,20 @@ export async function listKnock(mainSecret: Uint8Array, count: number): Promise<
   return { count, key: b64u.encode((await knockKey(mainSecret, count)).encryption) }
 }
 
-/** The next knock key: where a folder that takes knocks moves on to. */
-async function nextKnock(mainSecret: Uint8Array, count: number): Promise<Json> {
-  return listKnock(mainSecret, count + 1)
+/**
+ * The next knock key's count, listed as the current one is: with its key while the folder takes
+ * knocks, without one while it does not. A key that ended held the secret of the current count
+ * either way, so a folder that takes knocks again later must not take them at that count.
+ */
+async function nextKnock(mainSecret: Uint8Array, knock: ListedKnock): Promise<Json> {
+  return knock.key !== undefined ? listKnock(mainSecret, knock.count + 1) : { count: knock.count + 1 }
 }
 
 /**
  * The body with key `id` ended at `end`: its encryption key and note go. If it held the current
  * folder key (it had `read`), the folder moves on to the next one; if it held the current knock
- * secret (it had `read-conversations`, while the folder takes knocks), to the next knock key. Then
- * every key still listed gets its note again (giveNotes).
+ * secret (it had `read-conversations`), to the next knock key's count. Then every key still listed
+ * gets its note again (giveNotes).
  */
 export async function endKey(mainSecret: Uint8Array, written: Body | ProfileBody, id: string, end: number): Promise<Body> {
   const body = written as Body
@@ -116,7 +120,7 @@ export async function endKey(mainSecret: Uint8Array, written: Body | ProfileBody
   const out: Body = { ...body, keys: (body.keys as Json[]).map((k) => (isObject(k) && k.id === id ? ended(k as ListedKey, end) : k)) }
   if (key.rights.includes('read') && folderKeyOf(body)) out.folderKey = folderKeyOf(body) + 1
   const knock = knockOf(body)
-  if (key.rights.includes('read-conversations') && knock?.key !== undefined) out.knock = await nextKnock(mainSecret, knock.count)
+  if (key.rights.includes('read-conversations') && knock) out.knock = await nextKnock(mainSecret, knock)
   return giveNotes(mainSecret, out)
 }
 
@@ -131,7 +135,8 @@ function ended(key: ListedKey, end: number): Json {
  * the earlier end; the later start; the higher folder key and knock counts; the rest from the
  * newer. A key the merge ends that held the merged current folder key, or knock secret, in either,
  * moves the folder on, as endKey does. Then every key still listed gets its note again. Two
- * entries that list one id with different keys cannot be merged: no seed gives that.
+ * entries that list one id with a different signing or encryption key cannot be merged: an id keeps
+ * its keys (checkUpdate).
  */
 export async function mergeProfiles(mainSecret: Uint8Array, a: Entry, b: Entry): Promise<Body> {
   const [newer, older] = isNewer(a, b) ? [a, b] : [b, a]
@@ -146,6 +151,7 @@ export async function mergeProfiles(mainSecret: Uint8Array, a: Entry, b: Entry):
       continue
     }
     if (had.signing !== item.signing) throw new Error(`key ${item.id} has two different signing keys`)
+    if (had.encryption !== undefined && item.encryption !== undefined && had.encryption !== item.encryption) throw new Error(`key ${item.id} has two different encryption keys`)
     const end = had.end === undefined ? item.end : item.end === undefined ? had.end : Math.min(had.end, item.end)
     const merged: ListedKey = { ...had, ...item, rights: [...new Set([...item.rights, ...had.rights])] }
     keys.set(item.id, end === undefined ? merged : (ended(merged, end) as ListedKey))
@@ -164,6 +170,6 @@ export async function mergeProfiles(mainSecret: Uint8Array, a: Entry, b: Entry):
   const liveIn = (body: Body, id: string, right: Right) => keysOf(body).some((k) => k.id === id && k.end === undefined && k.rights.includes(right))
   const endedNow = [...keys.values()].filter((k) => k.end !== undefined)
   if (folder && endedNow.some((k) => [n, o].some((body) => folderKeyOf(body) === folder && liveIn(body, k.id, 'read')))) out.folderKey = folder + 1
-  if (knock?.key !== undefined && endedNow.some((k) => [n, o].some((body) => knockOf(body)?.count === knock.count && liveIn(body, k.id, 'read-conversations')))) out.knock = await nextKnock(mainSecret, knock.count)
+  if (knock && endedNow.some((k) => [n, o].some((body) => knockOf(body)?.count === knock.count && liveIn(body, k.id, 'read-conversations')))) out.knock = await nextKnock(mainSecret, knock)
   return giveNotes(mainSecret, out)
 }
