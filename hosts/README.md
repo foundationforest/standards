@@ -7,44 +7,46 @@ Part of [Forest's standard](../README.md).
 How a profile's folder is written, kept on hosts and read: its entries, public or locked; its
 profile entry, which lists its access keys and what each may do; its files; its conversations with
 other profiles, and the knocks that tell it one is there; and the host API every host answers. A
-folder lives at its main key, and its folder id is that key's fingerprint. An entry is a small
-signed value at a path; a conversation is items locked with a key its members share, added at one
-host. Hosts serve folders to anyone, and every reader checks every signature itself, so a host can
+folder lives at its main key: its folder id is that key's fingerprint. An entry is a small signed
+value at a path; a conversation is items added at one host, locked with a key its members share.
+Hosts serve folders to anyone, and every reader checks every signature itself, so a host can
 withhold an entry or an item but never forge one. This README is the standard: `src/` does every
-MUST in it (MUST, SHOULD and MAY as in RFC 2119), and `test/` checks it.
+MUST in it (MUST, SHOULD and MAY as in RFC 2119), and `test/` checks it. A code in brackets is the
+error a refusal gives (`CODES`, in `src/codes.ts`, for apps to import).
 
 ## How it works
 
 | What | Who enforces it | How |
 |---|---|---|
 | Writing | hosts and readers | an entry counts only when an access key the folder's profile entry lists with `write` signed it, and the profile entry only when the main key did; a host takes, and a reader counts, nothing else |
-| Reading | folder keys | a locked entry opens only with the folder key it was locked with, which the folder's notes hand to the keys with `read` |
-| Updating the profile entry | hosts | a profile entry only goes forward from the one a host holds, so two made apart always merge into one every host takes |
-| Talking | conversation keys and readers | an item opens only with its conversation's key, which only the members' knocks carry, and counts only when a member's key with `write-conversations` signed it |
-| Knocking | hosts | a host takes a knock for a folder only at the knock key its profile entry lists, and lists the folder's knocks only to its keys with `read-conversations` |
+| Reading | folder keys | a locked entry opens only with the folder key it was locked with, which each key with `read` is handed in its note (Access keys) |
+| Updating the profile entry | hosts | a host takes a profile entry only where it goes forward from the one it holds (Updates), so two made on two devices always merge into one every host takes |
+| Talking | conversation keys and readers | an item opens only with its conversation's key, which knocks hand to its members, and counts only when a member's key with `write-conversations` signed it |
+| Knocking | hosts | a host takes a knock for a folder only for the knock key its profile entry lists now, and lists the folder's knocks only to its keys with `read-conversations` |
 
 ### Folders
 
 A folder is every entry signed for one main key, one current entry per path. Its id, the **folder
-id**, is the main key's fingerprint ([keys](../keys/README.md#main-keys)) in base58: no sign-up, no
-directory. Anyone who knows it reads the folder, at the hosts its profile entry names.
+id**, is the main key's fingerprint ([keys](../keys/README.md#the-main-key)) in base58: no sign-up,
+no registry. Anyone who knows it reads the folder, at the hosts its profile entry names.
 
 | Path | What it holds | Written by |
 |---|---|---|
 | `profile` | the profile entry: hosts, label and profile id, keys (The profile entry) | the main key |
-| `proof/…` | proofs; the standard defines `proof/main-key` (Proofs) and `proof/verification/<key>`, one entry per verifier key ([verifiers](../verifiers/README.md#the-verification-proof)) | an access key with `write` |
+| `proof/…` | proofs: `proof/main-key` and `proof/verification/<key>` (Proofs) | an access key with `write` |
 | any other | anything the writer chooses: a market's listings and reviews, an app's own entries | an access key with `write` |
 
 - A path is 1 to 4 segments separated by `/`, each `[a-z0-9][a-z0-9._-]{0,63}`, at most 256 bytes.
   `profile` is a single path: `profile/<anything>` is refused.
-- Beside `profile` and `proof/`, paths and bodies are the writer's. The main way is the paths and
-  bodies of the market the label names, which
+- Apart from `profile` and `proof/`, paths and bodies are the writer's. The main way is the paths
+  and bodies of the market the label names, which
   [markets](https://github.com/foundationforest/markets) keeps. Readers MAY ignore a first segment
   they do not know.
 - An entry sits in the folder of the profile that wrote it, so the profile a review is about cannot
   erase it; the one who wrote it can.
 - A folder that takes part in no market needs no profile id: it is a main key and its access keys.
-  Anyone can keep one, for private notes, say, all locked; the main way is a market's label.
+  Anyone can keep one; an app's Profiles folder ([keys](../keys/README.md#the-recipe)) is one, all
+  locked. Most folders sit under a market's label.
 
 ### Entries
 
@@ -64,14 +66,15 @@ An entry is three blocks, each its length in 4 bytes, big-endian, then its bytes
 
 - **What is signed** is the first two blocks with their lengths: the text and the locked bytes. The
   **id** is lowercase hex of the SHA-256 of what is signed, so the same entry has one id however its
-  signature is spelled. Raw bytes travel beside the text, never in it, and the text stays readable
-  as it is. A request and a page are entries back to back.
-- **`v`** is 1, and no other field is allowed. `time` is whole milliseconds, 0 to 2^53 − 1, the
-  writer's. **An entry with no `body`**, and not locked, deletes its path.
+  signature is spelled. The locked bytes and the signature travel as raw bytes beside the text, so
+  the text stays readable as it is.
+- **`v`** is 1, and no field but those above is allowed. `time` is whole milliseconds, 0 to
+  2^53 − 1, the writer's. **An entry with no `body`**, and not locked, is a delete: it deletes its
+  path.
 - **`key`** is the id of the access key that signed, with a full signature
   ([keys](../keys/README.md#access-keys)): every entry's but the profile entry's. **`main`** is the
   main key's 64-byte public key in base64url, the profile entry's only, deletes included: its
-  fingerprint MUST be the folder id [`key`], and the main key signs it, and nothing else.
+  fingerprint MUST be the folder id [`key`], and the main key signs the profile entry and no other.
 - **Canonical text.** RFC 8785 (JCS) over a narrowed JSON. Strings have no lone surrogates;
   numbers are whole, within ±(2^53 − 1), so money and coordinates are decimal text (`"30"`,
   `"38.72"`); arrays have no holes; object keys match `^[a-z][a-zA-Z0-9]{0,63}$`; nesting is at most
@@ -84,16 +87,15 @@ An entry is three blocks, each its length in 4 bytes, big-endian, then its bytes
 ### Which entry counts
 
 A reader's view of a folder is a pure function of the entries it holds and its clock `now`
-(`viewFolder`):
+(`viewFolder`). A is newer than B if `A.time > B.time`, or the times are equal and `A.id > B.id`.
 
 1. Entries dated after `now + 600,000` are held back.
 2. The current profile entry is the newest at `profile` signed by the main key whose fingerprint is
    the folder id.
 3. Any other entry counts when an access key the current profile entry lists with `write` signed
    it and, if the key ended, it is dated at or before the key's `end`.
-4. A is newer than B if `A.time > B.time`, or the times are equal and `A.id > B.id`. At each path,
-   the newest entry that counts is current.
-5. An entry with no body is a delete, and stays current at its path.
+4. At each path, the newest entry that counts is current.
+5. A delete stays current at its path.
 6. A delete at `profile` deletes the folder: nothing else counts.
 7. Nothing dated before the current profile entry's `start` counts.
 
@@ -102,8 +104,8 @@ clock never makes it lose.
 
 ### The profile entry
 
-The entry at `profile`, written by the main key only, shows the folder, and is the one body every
-host reads.
+The entry at `profile`, written by the main key only and never locked [`shape`], describes the
+folder; it is the one body every host reads.
 
 ```
 { "hosts": [<origin>, …], "label"?: <text>, "profileId"?: <profile id>,
@@ -115,16 +117,16 @@ host reads.
 
 - **`hosts`** is 1 to 8 distinct origins, `https://host[:port]`, lower case, no path (`http` only
   on loopback, for tests). Each holds the whole folder, and an app writes every entry to every one,
-  the profile entry first. Readers are expected to read a folder at the hosts its current profile
-  entry names. Moving is copying the folder to the new host: its profile entry, naming the new
-  host, then every entry. To leave a host, write a profile entry that no longer names it to every
-  host, that one included.
+  the profile entry first. Moving is copying the folder to the new host: its profile entry, naming
+  the new host, then every entry. To leave a host, write a profile entry that no longer names it to
+  every host, that one included.
 - **`label`** and **`profileId`** are for markets: the label as keys/'s recipe took it, and the
-  profile id it gives ([keys](../keys/README.md#the-recipe)). A host checks no proof: whether the
-  folder is that profile is the main key proof's (Proofs).
+  profile id it gives ([keys](../keys/README.md#the-recipe)). The main key proof shows whether the
+  folder is that profile (Proofs).
 - **`knock`** is the folder's knock key ([keys](../keys/README.md#knock-keys-and-folder-keys)): its
-  count, and its public encryption key while the folder takes knocks. **`folderKey`** is the count
-  of the folder key locked entries are locked with now.
+  count, and its public encryption key while the folder takes knocks. Its secret, the knock secret,
+  opens knocks. **`folderKey`** is the count of the current folder key, the one new entries are
+  locked with.
 - **`start`** is when the folder started again, at or before the profile entry's own `time`:
   nothing dated before it counts.
 - **`keys`** lists the access keys (Access keys).
@@ -147,14 +149,14 @@ base64url (`signing`, `small`, `encryption`), its rights, its note, and `end`, o
 | `read-conversations` | is handed the knock secrets in its note, and lists and removes the folder's knocks (Knocks and flags) |
 | `write-conversations` | writes in the folder's conversations: an item or a knock it signs counts as the folder's (Conversations) |
 
-- A right this code does not know grants nothing, and a listed key with a field it does not know
-  counts for nothing: the field could be a limit, and refusing the whole profile entry would stop
-  the person updating it on an older host. A key is listed once.
+- A right the reading code does not know grants nothing, and a listed key with a field it does not
+  know counts for nothing: the field could be a limit, and refusing the whole profile entry would
+  stop the person updating it on an older host. A key is listed once.
 - **No access key writes `profile`**, so none can list itself, add a host or raise its rights: an
   entry at `profile` that names a `key` is refused [`unlisted`].
 - **A note** is what the key is handed: the folder keys and knock secrets it holds, each with its
-  count, locked to that key's encryption key alone ([keys](../keys/README.md#locking)), so the main
-  key signs it with the rest. Inside, canonical text:
+  count, locked to that key's encryption key alone ([keys](../keys/README.md#locking)). It sits in
+  the profile entry, so the main key signs it with the rest. Inside, canonical text:
   `{ "folderKeys"?: [{ "count", "key" }], "knockKeys"?: [{ "count", "secret" }] }`. Anyone can hand
   out what they choose; the main way is `giveNotes`: a key with `read` holds every folder key up to
   the current count, so it opens old locked entries too, one with `read-conversations` every knock
@@ -164,7 +166,7 @@ base64url (`signing`, `small`, `encryption`), its rights, its note, and `end`, o
   its `encryption` key and note may go. A host takes nothing more it signs, whatever date it
   carries; what it dated at or before `end` still counts.
 - **Moving on.** Ending a key that held the current folder key, or knock secret, moves the folder
-  to the next count, and every key still listed gets its note again (`endKey`); a merge that ends
+  to the next count, and every key not ended gets a new note (`endKey`); a merge that ends
   such a key does the same (`mergeProfiles`). Old locked entries are not locked again.
 
 ### Updates
@@ -179,16 +181,16 @@ A host that holds a profile entry takes the next one only where it goes forward 
 - a delete may follow anything; after a delete, a profile entry is taken only if its `start` is
   later than the delete's `time`.
 
-So rights are only added, and keys are never taken off the list: to take a right away, end the key
-and list a new one. This is what makes merges always taken: two profile entries made apart, on two
-devices, merge into one that goes forward from both (`mergeProfiles`: every key either lists, with
+So rights are only added, and keys never leave the list: to take a right away, end the key and list
+a new one. This is why merges are always taken. Two profile entries made apart, on two devices,
+merge into one that goes forward from both (`mergeProfiles`: every key either lists, with
 every right either gives it and the earlier end; the later start; the higher counts; the rest from
 the newer), and a host that missed an update takes the next. A host takes the first profile entry
 of a folder as it comes. No host checks an `end` against its own clock.
 
 ### Locked entries
 
-A locked entry's body only the folder's own keys open. Its text has `locked`, the count of the
+Only the folder's own keys open a locked entry's body. Its text has `locked`, the count of the
 folder key it is locked with, in place of `body`; its locked bytes are `lockWith(folder key,
 canonical text of { body, files? })` ([keys](../keys/README.md#locking)); and its full signature
 covers the text and the locked bytes, outside the lock (`lockedEntry`, `openEntry`).
@@ -198,8 +200,6 @@ covers the text and the locked bytes, outside the lock (`lockedEntry`, `openEntr
 - A reader opens it with the folder key of its count, from its note, and refuses what does not
   open or holds anything but a canonical `{ body, files? }` naming the files its text names
   [`locked`].
-- An app locks with the current folder key and moves on to the next when it ends a key that held
-  it (Access keys).
 
 ### Files
 
@@ -211,21 +211,21 @@ Any entry but a delete MAY name files, beside its body in its text:
 
 - **A file's name** is what a stranger needs to fetch and check it: `sha256` of the bytes, in
   lowercase hex; `type`, `type/subtype` in lower case, at most 255 characters; and `size`, in bytes.
-  Each item is exactly these three; any other is refused [`files`] (`fileOf`). They sit beside the
-  body, not in it, so the body is wholly the writer's, and a host reads one place whether the entry
-  is locked or not.
+  Each has exactly these three fields, and the list is never empty; anything else is refused
+  [`files`] (`fileOf`). They sit beside the body, not in it, so the body is wholly the writer's,
+  and a host reads one place whether the entry is locked or not.
 - **Upload.** The app writes the entry first, then uploads the bytes to each of the folder's hosts
   (`PUT /v1/files/<sha256>`, `upload`). A host takes them only while a current entry it holds names
   them, with that type and size, so a file needs no signed request of its own. It serves them only
   while one does.
 - **Fetch.** Anyone fetches a file from the folder's hosts (`GET /v1/files/<sha256>`, `fetchFile`),
   with nothing to sign. A host MAY answer with a redirect to the bytes, such as a short-lived link
-  into a bucket: `fetchFile` follows three at most, each to https (http only on loopback) and each
-  through the caller's own `fetch`, so whatever that checks, such as refusing private addresses,
-  it checks on every hop; in a browser, which hides where a redirect leads, the browser follows it.
-  The reader checks the bytes' SHA-256 wherever they came from: a host that serves other bytes is
-  skipped.
-- **A locked entry names locked files only:** each the file's bytes locked with a key made for it
+  into a bucket. `fetchFile` follows three redirects at most, each to https (http only on loopback)
+  and each through the caller's own `fetch`, so whatever that `fetch` checks, such as refusing
+  private addresses, it checks on every hop. In a browser, which hides where a redirect leads, the
+  browser follows it. The reader checks the bytes' SHA-256 wherever they came from, and skips a host
+  that serves other bytes.
+- **A locked entry names locked files only.** Each is the file's bytes locked with a key made for it
   alone (`lockFile`: `newKey`, then `lockWith`), named outside by the locked bytes' hash and size
   and the type `application/octet-stream`, so nothing outside says what it is. Inside, what the
   entry locks names the same files, in the same order, each with its real type and its key in
@@ -244,12 +244,13 @@ defines two: the verification proof at `proof/verification/<key>`, one entry per
 ```
 
 - A reader takes the folder's profile id and proof number (`profileOf`) only when the current
-  profile entry states `profileId` and `label`, the entry at `proof/main-key` counts and is no
+  profile entry states `profileId` and `label`, the entry at `proof/main-key` is current and no
   delete, and keys/'s `checkMainKeyProof` passes for that profile id, its proof number, the hash of
   `forest/profile/<label>`, and the folder id as the main key's fingerprint. So a proof copied to
   another folder fails there.
 - A changed profile id or label gains nothing: the main key is fixed, the main key proof must match
-  what the profile entry states, and an index holds an id to the first folder that proved it.
+  what the profile entry states, and an index is expected to hold an id to the first folder that
+  proved it.
 - A host checks no proof. A reader ignores a path under `proof/` it does not know.
 
 ### Conversations
@@ -260,10 +261,10 @@ A conversation is items added at one host, readable only with its key, which its
   its one secret: whoever holds it finds, reads and writes the conversation.
 - **The address**, where the host keeps it, is HKDF of the key with `address`, 32 bytes, in base58
   (`addressOf`). It opens nothing.
-- **The host** is one, the starter's choice, named in the start and in every knock: one host, since
-  one order needs one host to number it. It numbers the items it takes 1, 2, 3 and so on, with no
-  gaps, and keeps its own time with each, unsigned: that order is the conversation's. Items are only
-  added.
+- **The host** is one, the starter's choice, named in the start (the first item) and in every knock,
+  since one order needs one host to number it. It numbers the items it takes 1, 2, 3 and so on,
+  with no gaps, and keeps its own time with each, unsigned: that order is the conversation's. Items
+  are only added.
 
 An item on the wire is two blocks, each its length in 4 bytes, big-endian, then its bytes:
 
@@ -299,15 +300,16 @@ host, in the host's order:
 1. An item that does not open with the key, or holds anything but a start or a message naming this
    address and the files its outside names, counts for nothing [`locked`].
 2. The start is the first item that opens and is a start. It counts when it names the host the items
-   were read at, and its starter's key signed it, by step 3, with a full signature; if it does not,
-   nothing counts, so a copy of the conversation at another host counts for nothing. Nothing before
-   it counts, nor a second start: the members are known only from it.
+   were read at and its starter's key passes step 3, with a full signature. If it does not count,
+   nothing does, so a copy of the conversation at another host counts for nothing. Nothing before
+   the start counts, nor a second start: the members are known only from it.
 3. An item after it counts when its `folder` is a member, that folder's profile entry lists `key`
    with `write-conversations`, the host took the item at or before the key's `end`, and the
    signature checks. The host's time, since the writer's could be anything.
 
 The start names members by folder id alone: a reader finds each one's profile entry its own way
-(`profileOf`), the main way at the hosts it knows the folder at (`profileAt`), and checks it.
+(the `profileOf` it gives `viewConversation`), the main way at the hosts it knows the folder at
+(`profileAt`), and checks it.
 
 ### Knocks and flags
 
@@ -328,14 +330,15 @@ A knock on the wire is two blocks:
 | the locked bytes | `lock([the folder's knock key of that count], the inside)` ([keys](../keys/README.md#locking)) |
 
 - **Inside** is canonical text, `{ v, host, conversationKey }`: the conversation's host and key, and
-  no signature. A knock counts only once the start it leads to counts, and the start, signed by its
-  starter, says who started the conversation, who is in it and at which host; a signature on the
+  no signature. A knock counts only once the start it leads to counts. The start, signed by its
+  starter, says who started the conversation, who is in it and at which host, so a signature on the
   knock would prove nothing more, and add about 4.7 KB to each. The outside's `to` and `knock` need
   no copy inside: the knock id is the one the key gives the folder. Anyone who holds the key may
   knock any member.
 - **Opening a knock** (`openKnock`) takes the knock secret of its count, from the note of a key with
-  `read-conversations` (Access keys). The knock id is the one its conversation key gives this
-  folder, so a knock cannot lead to another conversation than its id says. The reader then reads
+  `read-conversations` (Access keys). The reader checks that the knock id is the one its
+  conversation key gives this folder, so a knock cannot lead to another conversation than its id
+  says. The reader then reads
   the conversation at the host the knock names, and the knock counts only when the start counts
   there (Which items count) and lists `to` [`locked`].
 - **A flag** is `{ "to": <folder id>, "knock": <knock id> }`, unsigned: knowing the knock id takes
@@ -347,8 +350,8 @@ A knock on the wire is two blocks:
   `{ v, folder, key, time, request: "list" }`, dated within 600,000 ms of the host's clock, either
   way. The cursor is not signed, so one request serves every poll for ten minutes. The list gives
   the knocks after a cursor: a knock comes whole once, with its latest flag time; when its flag
-  rises after that, it comes again as its knock id and flag time only, so news costs a poll 89
-  bytes a knock, not 2 KB. A read from the start gives every knock whole once.
+  rises after that, it comes again as its knock id and flag time only, so a poll pays 89 bytes for
+  news of a knock, not 2 KB. A read from the start gives every knock whole once.
 - **Removing.** The same key removes a knock by a request it signs,
   `{ v, folder, key, time, request: "remove", knock }`. It closes the knock id at that host for
   good: no knock or flag with it is taken there again. Naming the request in what is signed keeps a
@@ -360,8 +363,8 @@ A knock on the wire is two blocks:
 - **Show a message** only when it counts (Which items count) and its member is verified
   ([verifiers](../verifiers/README.md#the-verification-proof)).
 - **Keep each member's profile entry checked:** read it again from its hosts, so a key ended since
-  is held to its end and a knock goes to the knock key listed now, and keep the copy each message
-  was checked against (`viewConversation` gives them, in `profiles`).
+  is held to its end and a knock goes to the knock key listed now. Keep the copy each message was
+  checked against (`viewConversation` gives them, in `profiles`).
 - **Knock every member** when starting a conversation, and **raise every member's flag** after
   adding an item.
 - **Start a conversation with one other person at a host that person's profile entry names,** so a
@@ -409,11 +412,11 @@ It needs nothing from an index or another host.
 - A page's header `forest-cursor` is the last sequence number on it, or, on an empty page, the
   cursor asked with; the next page is after it. A page holds at least one entry, item or knock while
   there is one, however large; an empty page is the end.
-- **A row** is how a page gives an item or a knock: three blocks, the host's own canonical text,
-  then the item's or the knock's two. An item's says `{ number, time }`, and its number is the
-  cursor. A knock's says `{ time, flag? }`, when the host took it and when its flag last rose; a
-  knock only flagged after the cursor says `{ knock, flag }`, with two empty blocks. A knock's
-  cursor is the host's own sequence, and a flag moves the knock to the end of it.
+- A page gives entries back to back, and each item or knock as **a row**: three blocks, the host's
+  own canonical text, then the item's or the knock's two. An item's text says `{ number, time }`,
+  and its number is the cursor. A knock's says `{ time, flag? }`, when the host took it and when its
+  flag last rose; a knock only flagged after the cursor says `{ knock, flag }`, with two empty
+  blocks. For knocks, the cursor is the host's own sequence, and a flag moves the knock to its end.
 - A request with more entries, items or knocks than the host takes gets one [`batch`] result; with
   more bytes, 413. `write`, `addItems` and `leaveKnocks` send it again in halves.
 
@@ -425,24 +428,23 @@ payment it takes, by its own choice [`refused`], where the steps below let it. `
 and the bytes one request carries, called for each request, whose answer, if any, is that
 request's header. A flag, a list and a remove carry none.
 
-Every code in brackets is in `src/codes.ts` (`CODES`), for apps to import.
-
-The package does the checks below that need nothing a host chooses, each against the host as it
-stands (`Here`): its clock, its origin, and lookups into what it holds that answer at once, so a
-host checks and keeps in one synchronous step. Each gives the host's answer where it stops: a
+The package does the steps below that depend on nothing a host chooses. Each runs against the host
+as it stands (`Here`): its clock, its origin, and lookups into what it holds that answer at once, so
+a host checks and keeps in one synchronous step. Each gives the host's answer where it stops: a
 refusal, or `already here`.
 
-- `checkEntryIn`: Taking an entry in, steps 1 to 3, but the size, for an entry the host has read
-  (`readEntry`, what it throws answered with `refusal`). A host that limits sizes reads an entry
-  before its size step: by step 4, only then does it know whether it is a profile entry for a
-  folder it holds, no larger than the one it holds, which it takes whatever its size.
-- `checkKnockIn` (Taking a knock in, steps 1 to 5, but the size) and `checkKnocksRequest` (Listing
-  and removing knocks) take the bytes, and give back what they read: nothing about a knock's or a
-  request's size depends on what it says.
+- `checkEntryIn`: Taking an entry in, steps 1 to 3 except the size, for an entry the host has
+  already read (`readEntry`; `refusal` turns what it throws into an answer). A host that limits
+  sizes reads an entry before its size step: step 4 bars it from refusing a profile entry for a
+  folder it holds, no larger than the one it holds, and only a read shows whether an entry is one.
+- `checkKnockIn` (Taking a knock in, steps 1 to 5 except the size) and `checkKnocksRequest`
+  (Listing and removing knocks) take the bytes and give back what they read: no size step for a
+  knock or a request depends on what it says.
 
-Sizes, the host's own choice, and what it drops once it keeps are the host's.
+The host's own code does the rest: its sizes, the refusals it chooses, and dropping what no longer
+counts once it keeps something.
 
-**Taking an entry in**, in this order, error code in brackets:
+**Taking an entry in**, in this order:
 
 1. No larger than the host takes [`size`]; then the checks of Entries, of the profile entry's
    fields and of `files` [`canonical`, `shape`, `version`, `path`, `time`, `key`, `body`,
@@ -461,11 +463,9 @@ Sizes, the host's own choice, and what it drops once it keeps are the host's.
 Then it drops what no longer counts, by Which entry counts: the entry the new one replaces; on a
 delete at `profile`, every other entry of the folder, keeping the delete; on a later `start`, every
 entry dated before it; on an earlier `end`, what that key dated after it; and every file no current
-entry names. What an ended key wrote reaches a host that did not hold it only when a live key
-writes it again.
+entry or item names.
 
-**Taking a file in**, in this order, after answering 413, unread, to a declared size larger than it
-takes:
+**Taking a file in**: a declared size larger than the host takes gets 413, unread; then, in order:
 
 1. `content-type` is a media type [`shape`].
 2. A current entry, or an item, this host holds names the hash in the path [`unnamed`], with this
@@ -510,12 +510,14 @@ Then the flag is up at the host's time, and the knock moves to the end of the fo
 1. Signed text, as Knocks and flags says, naming the request this path takes [`canonical`,
    `shape`, `version`, `key`, `time`].
 2. Dated within 600,000 ms of the host's clock, either way [`time`].
-3. The host holds the folder's profile entry [`elsewhere`].
+3. The host holds the folder's profile entry [`elsewhere`], even one that no longer names this
+   host, so someone whose profile entry has moved to another host can still read and clear what's
+   left here.
 4. It lists the key with `read-conversations`, and no `end` [`unlisted`].
 5. That key's full signature checks [`signature`].
 
 A remove drops the knock and closes its id here, held or not, so a member can leave at a host the
-knock never reached. A delete at `profile` drops the folder's knocks, and closed ids stay closed.
+knock never reached. After a delete at `profile`, closed ids stay closed.
 
 **What a host chooses**, and says where it describes itself:
 
@@ -533,14 +535,15 @@ knock never reached. A delete at `profile` drops the folder's knocks, and closed
 ### The host check
 
 Any host can check that it answers the host API: `npm run check-host -- <origin>`, or `checkHost`
-from code. It writes from two folders of one seed, `check/a` and `check/b`, with access keys it
-makes, sends each of the eleven requests, and checks every answer and every code a host answers.
-Each of its fifteen checks comes back ok, failed, or unchecked where a refusal the host made by its
-own choice (`refused`, `size`, `batch`, or 413) stopped it: only what breaks the host API fails. A
-new seed each run joins as new folders; on a host that charges to join, `SEED`, 64 hex characters,
-gives a seed whose folders it holds already, and `checkHost` takes the host's `payment` too. A run
-first deletes each check folder the host holds and starts it again, with new keys and its counts
-past the ones before, so the profile entry does not grow from run to run.
+from code. It writes from two folders of one seed, labelled `check/a` and `check/b`, with access
+keys it makes, sends each of the eleven requests, and checks every answer and every code a host
+answers. Each of its fifteen checks comes back ok, failed, or unchecked where a refusal the host
+made by its own choice (`refused`, `size`, `batch`, or 413) stopped it: only what breaks the host
+API fails. Without `SEED`, each run's folders are new to the host; on a host that charges
+to join, `SEED`, 64 hex characters, gives a seed whose folders it holds already, and `checkHost`
+takes the host's `payment` too. A run first deletes each check folder the host holds and starts it
+again, with new keys and its knock key's count past the one before, so the profile entry does not
+grow from run to run.
 
 ### What it costs
 
@@ -632,11 +635,12 @@ for (const row of (await listKnocks(host, listRequest(tutor.as, Date.now()))).ro
 }
 ```
 
-The import path is `@foundationforest/hosts`, built to `dist/` with types; the keys are keys/'s.
-`readFolder` reads every host and lists any that failed in `failed`; every request goes through the
-caller's own `fetch` if given, and, given `redirect: 'error'`, refuses a host that redirects. A host
-reads a request's entries with `splitEntries` and its items or knocks with `splitUnits`, and frames
-a page's rows with `blocks`, all from the root.
+The import path is `@foundationforest/hosts`, built to `dist/` with types; the keys come from
+keys/. `readFolder` reads the hosts given and every host the folder's profile entry names, and lists
+any that failed in `failed`; every request goes through the caller's own `fetch` if given, and,
+given `redirect: 'error'`, refuses a host that redirects. A host reads a request's entries with
+`splitEntries` and its items or knocks with `splitUnits`, and frames a page's rows with `blocks`,
+all from the root.
 
 Two more import paths stay out of the root, so an app that imports the package takes neither:
 
@@ -741,8 +745,8 @@ profile entry alone; that a folder is a profile is the main key proof's, which r
 check.
 
 **Why are public keys and notes text in the profile entry, not bytes beside it?**
-Measured, bytes would save 3.6% of a profile entry with one key and 6.3% with two (What it costs),
-and every reader would need a map from the text's list to the bytes. Text keeps one place to read.
+Bytes would save little (What it costs), and every reader would need a map from the text's list to
+the bytes. Text keeps one place to read.
 
 **Why do files sit beside the body, not in it?**
 A locked entry must name its files outside its lock, so hosts know which bytes to keep. Putting
