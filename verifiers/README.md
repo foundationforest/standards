@@ -8,10 +8,11 @@ What a verifier signs, and what a person proves with it. A verifier checks somet
 person, most often that they are one real person, then signs with its verifier key their number at
 that verifier (made from their seed for that verifier alone) and the facts it found. The person
 keeps that signature, the verifier's signature, to themselves. From it, their device makes two
-proofs: a verification proof, which a profile keeps in its folder to show anyone that a verifier
-signed for the seed behind it; and a facts proof, which shows one reader some of those facts.
-Neither says who the person is or which other profiles are theirs. This README is the standard; the
-library in `src/` follows it, and `test/vectors.json` pins its answers.
+proofs, each naming the profile's folder: a verification proof, which shows that a verifier signed
+for the seed behind the profile, kept in its folder for anyone or made for one reader; and a facts
+proof, which shows one reader some of those facts. Neither says who the person is or which other
+profiles are theirs. This README is the standard; the library in `src/` follows it, and
+`test/vectors.json` pins its answers.
 
 ## How it works
 
@@ -20,8 +21,8 @@ library in `src/` follows it, and `test/vectors.json` pins its answers.
 | **Verifier key** | The key a verifier signs with | Published by the verifier | Anyone |
 | **Number at a verifier** | A number made from the person's seed and one verifier's name ([keys](../keys/README.md#the-recipe)): the same each time, and saying nothing of their number at any other | Sent once to that verifier | That verifier |
 | **Verifier's signature** | The verifier's signature for that number and a facts number, which stands for a list of the person's facts kept beside it | Anywhere; the main way is a [locked entry](../hosts/README.md#locked-entries) in the person's [Profiles folder](../keys/README.md#the-recipe) | The person's own keys |
-| **Verification proof** | A verifier with this key signed for the seed behind this profile | The profile's folder | Anyone who reads the folder |
-| **Facts proof** | These facts are in what a verifier signed for the seed behind this profile, made for you now | Anywhere; the main way is a message's body | The reader it is made for |
+| **Verification proof** | A verifier with this key signed for the seed behind this profile id, made for this folder | The folder; or, made for one reader, anywhere, the main way a message's body | Anyone who reads the folder; or that reader |
+| **Facts proof** | These facts are in what a verifier signed for the seed behind this profile id, made for you now, from this folder | Anywhere; the main way is a message's body | The reader it is made for |
 
 Anyone with a verifier key can sign for people, and whoever does is a verifier. From one signature,
 the person's device makes as many proofs as they want, and only it can: each takes the proof secret,
@@ -36,7 +37,8 @@ flowchart LR
   S -->|"proves, for one profile"| VP["Verification proof"]
   S -->|"proves, for one reader"| FP["Facts proof"]
   VP -->|"an entry in"| F["That profile's folder:<br>anyone checks it"]
-  FP -->|"sent in a message to"| R["That reader,<br>who checks it"]
+  VP -->|"or, made for one reader,<br>sent in a message to"| R["That reader,<br>who checks it"]
+  FP -->|"sent in a message to"| R
 ```
 
 ### Numbers and spellings
@@ -116,64 +118,92 @@ sign any other number below `BN254_R` instead, and then no fact can be shown.
 ### The verification proof
 
 It proves, showing neither the proof secret nor the signature: *a verifier with this key signed,
-under this name, for the number my proof secret gives at that name, and this profile id is the one
-my proof secret gives for this label.*
+under this name, for the number my proof secret gives at that name; this profile id is the one my
+proof secret gives for this label; and I made this for this folder*, or *for this folder, this
+reader and this time*.
 
 [`proof/verification/verification.circom`](proof/verification/verification.circom):
 
 | | Signals |
 |---|---|
 | Private | `secret`, the proof secret as a number; the signed `facts`; the signature, `R8x`, `R8y`, `S` |
-| Public, in this order | `proofNumber`, the circuit's name for the profile id as a number; `labelHash`; `keyX`, `keyY`, the verifier key's point; `nameHash` |
+| Public, in this order | `proofNumber`, the circuits' name for the profile id as a number; `labelHash`; `keyX`, `keyY`, the verifier key's point; `nameHash`; `madeFor`, made for |
 
 1. The number is `Poseidon(secret, nameHash)`.
 2. circomlib's `EdDSAPoseidonVerifier`, unchanged, checks that the key signed
    `Poseidon(nameHash, number, facts)`.
 3. `proofNumber` is `Poseidon(secret, labelHash)`, as keys/ makes a profile id
    ([keys](../keys/README.md#the-profile-id)).
+4. `madeFor` is squared, in a constraint of its own: nothing else takes it, and this ties the proof
+   to that one number.
 
 - The label hash is public, though the profile id already fixes it, so that the proof's public
   numbers name their label on their own.
+- **Made for** is one number (`madeForOf`): the hash of the canonical JSON (RFC 8785) of
+  `{ "folder" }`, for a proof kept in that folder, or of `{ "folder", "time", "to" }`, for one made
+  for one reader at one time. `folder` is the folder id the seed gives for the label
+  ([keys](../keys/README.md#the-main-key)); the library names no other. `to` is any text the reader
+  knows as itself; the main way is the reader's folder id. One number holds all three: a reader
+  works out every public number itself, so more would show it nothing more, and a folder id, 32
+  bytes, is too long for one and would be hashed anyway. The two shapes are never the same text, so
+  neither kind passes for the other.
 - **Where it is kept:** an entry in the profile's folder at `proof/verification/<key>`, one for each
-  verifier key:
+  verifier key, made for that folder:
 
   ```
-  { "name": <the verifier's name>, "version": "1", "proof": <256 bytes> }
+  { "name": <the verifier's name>, "profileId": <profile id>, "version": "2", "proof": <256 bytes> }
   ```
 
   `version` names the circuit and setup it was made with (`VERIFICATION_VERSION`); it is not one of
   the public numbers, since it picks which proof check key to use.
-- **A reader** takes the profile id and the label from the folder's profile entry, the key from the
-  path and the name from the body, and works out both hashes itself (`checkVerificationProof`). It
-  gets `{ key, name }` when the proof holds; `{ unknownVersion }` for a version it does not know,
-  so an app can say "update" and not "false"; and `null` for anything else. A profile is verified,
-  for a reader, when an entry under `proof/verification/` holds for a key that reader trusts.
-- `verificationProof` refuses a signature for another proof secret or name, and one its key did
-  not sign, before proving anything.
+- **A reader** takes the folder id from where it read the entry, the label from that folder's
+  profile entry, the key from the path, and the name and the profile id from the body, and works out
+  the hashes and made for itself (`checkVerificationProof`). It gets `{ key, name, profileId }` when
+  the proof holds; `{ unknownVersion }` for a version it does not know, so an app can say "update"
+  and not "false"; and `null` for anything else, a copy in another folder included. A profile is
+  verified, for a reader, when an entry under `proof/verification/` holds for a key that reader
+  trusts. What is verified is a profile id: the same profile id in two folders is still one profile
+  id, and nobody but whoever holds its proof secret can make a proof for it, for any folder.
+- **Made for one reader at one time** (`verificationProofFor`), it travels as a facts proof does;
+  the main way is as a message's body. A person sends one, instead of keeping one in the folder, when
+  they want that reader alone to see that a verifier signed for them: an entry in the folder shows it
+  to anyone who reads the folder.
+
+  ```
+  { "verificationProof": { "key", "name", "profileId", "version": "2", "time", "to",
+    "proof": <256 bytes> } }
+  ```
+
+  `checkVerificationProofFor` takes the body, the folder it came from (the main way, the message's
+  sender), that folder's label, whom the reader knows itself as, and `oldest`, the oldest time it
+  accepts. When the proof holds, it gives back `{ key, name, profileId, version, time, to, proof }`
+  as the body has them; otherwise `{ unknownVersion }` or `null`, as `checkVerificationProof` does.
+  Shown to another reader, from another folder, or older than `oldest`, it fails. The time is the
+  maker's word and may be ahead: the check refuses only one older than `oldest`, so a reader that
+  cares compares the time it gets back with its own clock.
+- `verificationProof` and `verificationProofFor` refuse a signature for another proof secret or
+  name, and one its key did not sign, before proving anything.
 
 ### The facts proof
 
 [`proof/facts/facts.circom`](proof/facts/facts.circom), `Facts(8, 8)`: eight slots, each a fact the
 person chooses to show from a facts list. It proves, showing neither the proof secret, the
-signature nor any fact it does not show, what the verification proof proves, and: *these facts are
-in what that verifier signed, and I made this for this reader at this time.*
+signature nor any fact it does not show, what a verification proof made for one reader at one time
+proves, and: *these facts are in what that verifier signed*.
 
 | | Signals |
 |---|---|
 | Private | the verification proof's; for each slot, its fact's salt and its path's position and siblings |
-| Public, in this order | the verification proof's five; `madeFor`, whom and when it was made for; `shown`, each slot's name and value, as their hashes, 0 and 0 when blank; `match`, the match number |
+| Public, in this order | the verification proof's six, with `madeFor` for one reader at one time; `shown`, each slot's name and value, as their hashes, 0 and 0 when blank; `match`, the match number |
 
-1. The verification proof's three steps, unchanged.
+1. The verification proof's first three steps, unchanged.
 2. A slot whose name is 0 is blank, and its value must be 0 too.
 3. Every other slot's leaf, `Poseidon(name, value, salt)`, is in the tree whose root is `facts`, by
    a path of exactly 8 steps (zk-kit's `binary-merkle-root` 2.0.0, its length fixed at 8), so no
    node inside the tree passes for a leaf. Every slot is checked against the one `facts`, so the
    facts in one proof come from one signature.
-4. `match` is `Poseidon(secret, labelHash, facts, madeFor)`.
+4. `match` is `Poseidon(secret, labelHash, facts, madeFor)`, which also ties `madeFor` to the proof.
 
-- **Made for** is one number (`madeForOf`): the hash of the canonical JSON (RFC 8785) of
-  `{ "time", "to" }`, where `to` is any text the reader knows as itself; the main way is the
-  reader's folder id. A proof checked for another reader or another time fails.
 - **The match number** is the same for every proof made from one signature, on one profile, for
   one made for, and different for any other. A proof shows up to eight facts; more go in several
   proofs made for one reader at one time, whose match numbers show they come from one signature.
@@ -183,17 +213,18 @@ in what that verifier signed, and I made this for this reader at this time.*
 - **How it travels:** any way; the main way is as a message's body:
 
   ```
-  { "factsProof": { "key", "name", "version": "1", "time", "to", "shown": [{ "name", "value" }],
-    "match": <decimal text>, "proof": <256 bytes> } }
+  { "factsProof": { "key", "name", "profileId", "version": "1", "time", "to",
+    "shown": [{ "name", "value" }], "match": <decimal text>, "proof": <256 bytes> } }
   ```
 
-  It names no folder or profile: the reader takes the profile id and label from the sender's
-  folder, as for the verification proof. A field the reader does not know is skipped.
+  It carries its profile id but no folder or label: the reader takes the folder from the message
+  that carried it, and the label from that folder's profile entry. A field the reader does not know
+  is skipped, inside a shown fact too, and is not given back.
 - `factsProof` refuses what `verificationProof` refuses, and also a signature with no facts list,
   more than eight facts, and a fact the list does not hold, before proving anything.
-  `checkFactsProof` takes the body, the sender's profile id and label, whom the reader knows
-  itself as, and the oldest time it accepts. It answers as `checkVerificationProof` does, with the
-  proof in place of `{ key, name }`.
+  `checkFactsProof` takes what `checkVerificationProofFor` takes, and answers as it does; when the
+  proof holds, it gives back `{ key, name, profileId, version, time, to, shown, match, proof }`,
+  each shown fact as `{ name, value }`.
 - Eight slots and 256 facts are this circuit's; others are a new circuit and a new setup.
 
 ### The setups
@@ -217,28 +248,30 @@ could make a false proof. Each proof has its own, in `proof/<name>/setup/`.
 ### What it costs
 
 Measured in Node 22.23 on a 4-core Intel Xeon at 2.10 GHz with `npm run measure`, each the median
-of five after the first in a process, which takes up to 0.3 s more for a proof. With Node's `Buffer`
+of five after the first in a process, which takes up to 0.4 s more for a proof. With Node's `Buffer`
 taken away, as a browser runs them, the proofs take the same time and the steps outside them up to
 a third more. No phone was measured.
 
 | | The verification proof | The facts proof, 8 slots at depth 8 |
 |---|---|---|
-| Constraints | 4,948 | 22,917 |
+| Constraints | 4,949 | 22,917 |
 | The proving key, downloaded once | 3.1 MB | 14.0 MB |
 | The witness generator, downloaded once | 3.0 MB | 3.7 MB |
-| Making it | about 0.56 s | about 1.8 s, the list's tree included |
-| Memory at its most, proving once | about 340 MB | about 390 MB |
-| Checking it | about 18 ms | about 18 ms |
-| What it carries | an entry body of about 400 bytes | a message body of about 900 bytes, with eight short facts |
+| Making it | about 0.6 s | about 2.0 s, the list's tree included |
+| Memory at its most, proving once | about 310 MB | about 390 MB |
+| Checking it | about 16 ms | about 13 ms |
+| What it carries | an entry body of about 460 bytes | a message body of about 960 bytes, with eight short facts |
 
-On the verifier's side, with 256 facts: signing for a person takes about 0.26 s, and checking that
-signature about 90 ms; most of each is the list's tree.
+Made for one reader, the verification proof takes as long to make and to check, and its message body
+is about 590 bytes. On the verifier's side, with 256 facts: signing for a person takes about 0.27 s,
+and checking that signature about 100 ms; most of each is the list's tree.
 
 ## Use it
 
 ```ts
-import { newSeed, profileId, verifierNumber } from '@foundationforest/keys'
-import { checkFactsProof, checkSignature, checkVerificationProof, factsNumber, factsProof, newFact, signPerson, verificationProof, verifierKey } from '@foundationforest/verifiers'
+import { mainKey, newSeed, verifierNumber } from '@foundationforest/keys'
+import { checkFactsProof, checkSignature, checkVerificationProof, checkVerificationProofFor, factsNumber, factsProof, newFact, signPerson, verificationProof, verificationProofFor, verifierKey } from '@foundationforest/verifiers'
+import { base58 } from '@scure/base'
 
 const setup = (p: string) => ({ wasm: `proof/${p}/setup/${p}.wasm`, zkey: `proof/${p}/setup/${p}.zkey` }) // from verifiers/
 
@@ -259,12 +292,16 @@ console.log(checkSignature(signature)) // true
 const label = 'tutoring/tutor'
 const { path, body } = await verificationProof({ seed, signature, label, artifacts: setup('verification') })
 
-// A reader takes the profile id and label the folder's profile entry states.
-const shown = { profileId: await profileId(seed, label), label }
-console.log(await checkVerificationProof({ path, body, ...shown })) // { key: verifier.key, name }
+// A reader takes the folder id from where it read the entry, and the label from the folder's profile entry.
+const shown = { folder: base58.encode((await mainKey(seed, label)).publicKey), label }
+console.log(await checkVerificationProof({ path, body, ...shown })) // { key: verifier.key, name, profileId }
 
-// One fact, made for one reader, now.
+// The same, made for one reader, now; and one fact, made for them too.
 const time = Date.now()
+const now = await verificationProofFor({ seed, signature, label, time, to: 'the reader', artifacts: setup('verification') })
+// The reader refuses one older than a minute. The time is the maker's word and may be ahead, so a
+// reader that cares also compares the time it gets back with its own clock.
+console.log(await checkVerificationProofFor({ body: now, ...shown, to: 'the reader', oldest: time - 60_000 })) // now.verificationProof
 const facts = await factsProof({ seed, signature, label, show: [{ name: 'city', value: 'Lima' }], time, to: 'the reader', artifacts: setup('facts') })
 console.log(await checkFactsProof({ body: facts, ...shown, to: 'the reader', oldest: time - 60_000 })) // facts.factsProof
 ```
@@ -290,11 +327,12 @@ signatures against zk-kit's and `test/vectors.json`; runs with no `Buffer`; and 
 ## Promises
 
 - A verification proof holds only when that key signed, under that name, for the number the
-  prover's proof secret gives at that name, and only on the profile with that profile id.
-- It shows which key and name signed and nothing else: not the number, the signature, the facts, or
-  the person's other profiles.
-- A facts proof shows only facts that verifier signed, and holds only for the reader and the time it
-  was made for.
+  prover's proof secret gives at that name, only for that profile id, and only for the folder it
+  names.
+- It shows its profile id, which key and name signed, and what it was made for, and nothing else:
+  not the number, the signature, the facts, or the person's other profiles.
+- A facts proof shows only facts that verifier signed, and holds only from the folder, and for the
+  reader and the time, it was made for.
 - A verifier learns one number per person and nothing else made from the seed.
 - Nothing in these proofs links two of a person's profiles, beyond the facts the person chooses to
   show.
@@ -304,8 +342,8 @@ signatures against zk-kit's and `test/vectors.json`; runs with no `Buffer`; and 
 - Each setup was made by one party, the Forest Foundation, which ran `proof/setup.sh` and so could
   make a false proof for that circuit.
 - A verifier's name beside a proof is a claim; the key is the fact. Anyone can write any name.
-- A verification proof copied into another folder whose profile entry states the same profile id
-  and label holds there too: nothing in the proof names its folder.
+- A proof cannot show that the folder it names is its seed's own: whoever holds the proof secret
+  can name any folder, so a profile id can show in several folders, and a folder several profile ids.
 - A verifier can sign for people who do not exist, or for one person twice, on two seeds.
 - A verifier knows every fact it signed.
 - A leaked verifier key signs for anyone, and a verification proof carries no date to tell one made

@@ -4,6 +4,18 @@
 export { VERIFIER_SECRET_LENGTH, verifierKey, type VerifierKey } from './key.ts'
 export { checkSignature, readSignature, signPerson, signaturePath, type VerifierSignature } from './signature.ts'
 export { FACTS_LISTED, FACTS_SHOWN, factsNumber, newFact, type Fact, type ShownFact } from './list.ts'
-export { VERIFICATION_PATH, VERIFICATION_VERSION, checkVerificationProof, verificationProof, type UnknownVersion, type VerificationBody, type Verified } from './verification.ts'
-export { FACTS_VERSION, checkFactsProof, factsProof, madeForOf, type FactsProofBody } from './facts.ts'
+export {
+  VERIFICATION_PATH,
+  VERIFICATION_VERSION,
+  checkVerificationProof,
+  checkVerificationProofFor,
+  madeForOf,
+  verificationProof,
+  verificationProofFor,
+  type UnknownVersion,
+  type VerificationBody,
+  type VerificationProofBody,
+  type Verified,
+} from './verification.ts'
+export { FACTS_VERSION, checkFactsProof, factsProof, type FactsProofBody } from './facts.ts'
 export { type Artifacts } from './proof.ts'

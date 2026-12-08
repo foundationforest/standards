@@ -22,12 +22,17 @@ test('the example in the README runs', async () => {
   } finally {
     console.log = log
   }
-  assert.equal(printed.length, 3)
+  assert.equal(printed.length, 4)
   assert.deepEqual(printed[0], [true])
-  const verified = printed[1]![0] as { key: string; name: string }
+  const verified = printed[1]![0] as { key: string; name: string; profileId: string }
   assert.match(verified.key, /^[0-9a-f]{64}$/)
   assert.equal(verified.name, 'verifier.example')
-  const facts = printed[2]![0] as { key: string; shown: unknown }
+  const now = printed[2]![0] as { key: string; profileId: string; to: string }
+  assert.equal(now.key, verified.key)
+  assert.equal(now.profileId, verified.profileId)
+  assert.equal(now.to, 'the reader')
+  const facts = printed[3]![0] as { key: string; profileId: string; shown: unknown }
   assert.equal(facts.key, verified.key)
+  assert.equal(facts.profileId, verified.profileId)
   assert.deepEqual(facts.shown, [{ name: 'city', value: 'Lima' }])
 })

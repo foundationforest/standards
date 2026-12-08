@@ -121,7 +121,8 @@ folder; it is the one body every host reads.
 - **`label`** and **`profileId`** are for markets: the label as keys/'s recipe took it, and the
   profile id it gives ([keys](../keys/README.md#the-profile-id)). A host checks only their shape:
   the label is text, and the profile id is spelled as one. Nothing checks that they belong to this
-  folder; a verification proof holds for the ones stated here (Proofs).
+  folder; a verification proof carries its own profile id and names its folder, and a reader checks
+  it for the label stated here (Proofs).
 - **`knock`** is the folder's knock key ([keys](../keys/README.md#knock-keys-and-folder-keys)): its
   count, and its public encryption key while the folder takes knocks. Its secret, the knock secret,
   opens knocks. **`folderKey`** is the count of the current folder key, the one new entries are

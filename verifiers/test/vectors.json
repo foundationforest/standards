@@ -1,5 +1,5 @@
 {
-  "note": "A verifier key from 32 bytes of 01, its signature for keys/'s test person (seed 00 01 … 1f) at the name verifier-a.example with a facts list of fixed salts, that list's facts number, and a made-for number. Made by this library; signature.test.ts recomputes each, and checks the signature with zk-kit's EdDSA-Poseidon too.",
+  "note": "A verifier key from 32 bytes of 01, its signature for keys/'s test person (seed 00 01 … 1f) at the name verifier-a.example with a facts list of fixed salts, that list's facts number, and two made-for numbers for that person's tutoring/tutor folder: for the folder, and for the folder, a reader and a time. Made by this library; signature.test.ts recomputes each, and checks the signature with zk-kit's EdDSA-Poseidon too.",
   "verifierSecret": "0101010101010101010101010101010101010101010101010101010101010101",
   "key": "5f59a63a9ed3dc0db2ca6e5f24445fdbd068f5c0d2e74749c7ea58831cb3072a",
   "name": "verifier-a.example",
@@ -45,9 +45,16 @@
       }
     ]
   },
-  "madeFor": {
-    "time": 1765108800000,
-    "to": "the reader",
-    "number": "360990767630390988876330115380985963672564588144976487454"
-  }
+  "madeFor": [
+    {
+      "folder": "8mX1jDhDDehQHZKE1Ar5iBC19f4rJbGYiqadSaZPq34n",
+      "number": "5372775568015232795690214428207721490610705321323458847205"
+    },
+    {
+      "folder": "8mX1jDhDDehQHZKE1Ar5iBC19f4rJbGYiqadSaZPq34n",
+      "time": 1765108800000,
+      "to": "the reader",
+      "number": "1317002967818949167786109829633359258466024285295779847926"
+    }
+  ]
 }

@@ -4,19 +4,20 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { base58 } from '@scure/base'
 import { poseidon3 } from 'poseidon-lite/poseidon3'
 import { accessKey, folderKey, mainKey, textHash, verifierNumber } from '@foundationforest/keys'
 import { canonical, checkPath, entry, folderIdOf, listKey, lockedEntry, openEntry, profileEntry, viewFolder, type Body } from '@foundationforest/hosts'
 import { checkNumber, packSignature, signNumber } from '../src/key.ts'
 import { hashNumber, readFields } from '../src/signature.ts'
 import { FACTS_LISTED, checkSignature, factsNumber, madeForOf, newFact, readSignature, signPerson, signaturePath, verifierKey } from '../src/index.ts'
-import { LIST, NAME, OTHER_NAME, SEED, SIGNATURE, T0, base64url, otherVerifier, signFor, stranger, verifier } from './fixtures.ts'
+import { KEYS, LIST, NAME, OTHER_NAME, SEED, SIGNATURE, T0, base64url, otherVerifier, signFor, stranger, verifier } from './fixtures.ts'
 
 const VECTORS = JSON.parse(readFileSync(new URL('./vectors.json', import.meta.url), 'utf8'))
 const B64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const toNumber = (bytes: Uint8Array) => bytes.reduce((v, b) => (v << 8n) | BigInt(b), 0n)
 
-test('the pinned vectors: the key, the facts number, the signature and a made-for number', async () => {
+test('the pinned vectors: the key, the facts number, the signature and two made-for numbers', async () => {
   const key = verifierKey(Uint8Array.from(Buffer.from(VECTORS.verifierSecret, 'hex')))
   assert.equal(key.key, VECTORS.key)
   assert.equal(factsNumber(VECTORS.factList).toString(), VECTORS.factsNumber)
@@ -24,7 +25,9 @@ test('the pinned vectors: the key, the facts number, the signature and a made-fo
   assert.equal(String(number), VECTORS.signature.number)
   assert.deepEqual(signPerson(key, { name: VECTORS.name, number, facts: BigInt(VECTORS.factsNumber), factList: VECTORS.factList }), VECTORS.signature)
   assert.equal(checkSignature(VECTORS.signature), true)
-  assert.equal(madeForOf(VECTORS.madeFor.time, VECTORS.madeFor.to).toString(), VECTORS.madeFor.number)
+  const [forFolder, forReader] = VECTORS.madeFor
+  assert.equal(madeForOf(forFolder.folder).toString(), forFolder.number)
+  assert.equal(madeForOf(forReader.folder, { time: forReader.time, to: forReader.to }).toString(), forReader.number)
   // Each recomputed by hand: a fact's leaf, the tree, what is signed, and made for.
   const leaf = (f: { name: string; value: string; salt: string }) => poseidon3([toNumber(textHash(f.name)), toNumber(textHash(f.value)), BigInt(f.salt)])
   const { poseidon2 } = await import('poseidon-lite/poseidon2')
@@ -33,7 +36,11 @@ test('the pinned vectors: the key, the facts number, the signature and a made-fo
   assert.equal(level[0].toString(), VECTORS.factsNumber)
   const signed = poseidon3([toNumber(textHash(`forest/verifier/${VECTORS.name}`)), number, BigInt(VECTORS.factsNumber)])
   assert.equal(checkNumber(key.point, signed, readFields(VECTORS.signature, true).signed), true)
-  assert.equal(VECTORS.madeFor.number, String(toNumber(textHash(`{"time":${VECTORS.madeFor.time},"to":${JSON.stringify(VECTORS.madeFor.to)}}`))))
+  // The folder is keys/'s test person's tutoring/tutor main public key, in base58.
+  const main = KEYS.profiles.find((p: { label: string }) => p.label === 'tutoring/tutor').mainPublicKey
+  assert.equal(forFolder.folder, base58.encode(Uint8Array.from(Buffer.from(main, 'hex'))))
+  assert.equal(forFolder.number, String(toNumber(textHash(`{"folder":"${forFolder.folder}"}`))))
+  assert.equal(forReader.number, String(toNumber(textHash(`{"folder":"${forReader.folder}","time":${forReader.time},"to":${JSON.stringify(forReader.to)}}`))))
 })
 
 test('the verifier signs Poseidon(name hash, number, facts), name hash first, and nothing it is handed raw', () => {
