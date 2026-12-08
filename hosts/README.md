@@ -417,8 +417,14 @@ It needs nothing from an index or another host.
   and its number is the cursor. A knock's says `{ time, flag? }`, when the host took it and when its
   flag last rose; a knock only flagged after the cursor says `{ knock, flag }`, with two empty
   blocks. For knocks, the cursor is the host's own sequence, and a flag moves the knock to its end.
-- A request with more entries, items or knocks than the host takes gets one [`batch`] result; with
-  more bytes, 413. `write`, `addItems` and `leaveKnocks` send it again in halves.
+- A host MAY take only so many entries, items, knocks or flags in a request: one with more gets one
+  [`batch`] result, and one with more bytes than it takes, 413. `write`, `addItems`, `leaveKnocks`
+  and `raiseFlags` send it again in halves.
+- A host MAY answer any request 503, busy, with `Retry-After` in whole seconds, as long as it does
+  so before reading the request's body: nothing has been done, the payment included, so sending it
+  again is safe. Each call of the package that sends a request waits that long, if 30 seconds or
+  less, and sends the same request once more. Asked to wait longer, or answered 503 again, it gives
+  back the 503.
 
 **Payment.** A request that writes, `POST /v1/entries`, `PUT /v1/files/<sha256>`, `POST /v1/items`
 or `POST /v1/knocks`, MAY carry one header, `forest-payment`. What it holds, what the host charges
@@ -530,7 +536,7 @@ knock never reached. After a delete at `profile`, closed ids stay closed.
   keeps a conversation and its files.
 - **Types:** which file types it takes. A locked file's is always `application/octet-stream`, so a
   host that refuses that type takes no locked file.
-- **The rest:** rate limits, logging and storage.
+- **The rest:** rate limits (a host at its limit answers busy, 503), logging and storage.
 
 ### The host check
 
@@ -538,12 +544,12 @@ Any host can check that it answers the host API: `npm run check-host -- <origin>
 from code. It writes from two folders of one seed, labelled `check/a` and `check/b`, with access
 keys it makes, sends each of the eleven requests, and checks every answer and every code a host
 answers. Each of its fifteen checks comes back ok, failed, or unchecked where a refusal the host
-made by its own choice (`refused`, `size`, `batch`, or 413) stopped it: only what breaks the host
-API fails. Without `SEED`, each run's folders are new to the host; on a host that charges
-to join, `SEED`, 64 hex characters, gives a seed whose folders it holds already, and `checkHost`
-takes the host's `payment` too. A run first deletes each check folder the host holds and starts it
-again, with new keys and its knock key's count past the one before, so the profile entry does not
-grow from run to run.
+made by its own choice (`refused`, `size`, `batch`, 413, or a 503, which the check does not wait on)
+stopped it: only what breaks the host API fails. Without `SEED`, each run's folders are new to the
+host; on a host that charges to join, `SEED`, 64 hex characters, gives a seed whose folders it holds
+already, and `checkHost` takes the host's `payment` too. A run first deletes each check folder the
+host holds and starts it again, with new keys and its knock key's count past the one before, so the
+profile entry does not grow from run to run.
 
 ### What it costs
 

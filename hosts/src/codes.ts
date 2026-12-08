@@ -3,8 +3,13 @@
 // README's order. No imports, so an app, a browser's included, takes this file alone.
 
 export const CODES = [
+  // Entries
+  'key',
   // The profile entry
+  'shape',
   'profile',
+  // Access keys
+  'unlisted',
   // Updates
   'backward',
   // Locked entries: a reader's, never a host's answer
@@ -17,17 +22,14 @@ export const CODES = [
   // Hosts, taking an entry in
   'size',
   'canonical',
-  'shape',
   'version',
   'path',
   'time',
-  'key',
   'body',
   'future',
   'signature',
-  'unlisted',
-  'elsewhere',
   'older',
+  'elsewhere',
   // Hosts, taking a file in
   'unnamed',
   'hash',

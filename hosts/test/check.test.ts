@@ -6,7 +6,7 @@
 // broke.
 
 import assert from 'node:assert/strict'
-import { createServer } from 'node:http'
+import { type IncomingMessage, type ServerResponse, createServer } from 'node:http'
 import { describe, test } from 'node:test'
 import { mainKey } from '@foundationforest/keys'
 import { CHECK_LABELS, type HostCheck, checkHost } from '../src/check.ts'
@@ -154,6 +154,33 @@ describe('the host check', () => {
     } finally {
       front.closeAllConnections()
       await new Promise((resolve) => front.close(resolve))
+      await h.close()
+    }
+  })
+
+  test('a host busy now and then fails nothing: each check it answered 503 is unchecked, and the rest pass', async () => {
+    const h = await startHost()
+    // Busy for every file read, and once after it takes its first knock.
+    const handle = (h as unknown as { handle: (req: IncomingMessage, res: ServerResponse) => Promise<void> }).handle.bind(h)
+    ;(h as unknown as { handle: typeof handle }).handle = (req, res) => {
+      if (req.method === 'GET' && req.url!.startsWith('/v1/files/')) h.busy = 0
+      return handle(req, res)
+    }
+    const leaveKnocks = h.leaveKnocks.bind(h)
+    let knocked = false
+    h.leaveKnocks = async (bytes, payment) => {
+      const out = await leaveKnocks(bytes, payment)
+      if (!knocked && out.some((r) => r.ok)) [knocked, h.busy] = [true, 0]
+      return out
+    }
+    try {
+      const results = await checkHost(h.url)
+      assert.deepEqual(failed(results), [], statuses(results).join('\n'))
+      const unchecked = results.filter((r) => r.status === 'unchecked')
+      assert.deepEqual(unchecked.map((r) => r.name), [results[6]!.name, results[9]!.name, results[10]!.name], statuses(results).join('\n'))
+      assert.ok(named('takes a file’s bytes')(results[6]!) && named('takes a locked file')(results[9]!) && named('takes a knock')(results[10]!))
+      assert.ok(unchecked.every((r) => /503/.test(r.why ?? '')))
+    } finally {
       await h.close()
     }
   })
