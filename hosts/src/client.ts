@@ -8,7 +8,8 @@
 // handles any: a request a host finds too big is sent again in halves, and a page is read row by
 // row, however long. How large an entry or a file to take is each host's own choice, and each
 // reader's: this skips what is larger than it is told to take, MAX_ENTRY_READ and MAX_FILE_READ
-// unless told otherwise.
+// unless told otherwise. A host that answers busy is waited on, a short while at most, and sent the
+// same request once more (send).
 
 import { sha256 } from '@noble/hashes/sha2.js'
 import { concat, hex, idBytesOf, readU32, utf8 } from './bytes.ts'
@@ -50,6 +51,12 @@ export const MAX_FILE_READ = 50_000_000
  */
 export const MAX_FILE_REDIRECTS = 3
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308])
+/**
+ * The longest wait for a busy host (503 with Retry-After) that a call takes before sending once more.
+ * A host that asks for longer is better left to the app, which can tell the person and try later,
+ * than held inside a call.
+ */
+export const MAX_BUSY_WAIT_MS = 30_000
 
 /** How to reach a host: `fetch` and `redirect` as a read takes them (ReadHow). */
 export type Reach = Pick<ReadHow, 'fetch' | 'redirect'>
@@ -57,7 +64,8 @@ export type Reach = Pick<ReadHow, 'fetch' | 'redirect'>
 /**
  * A host's payment: given the host's origin and the bytes one request carries, the value of that
  * request's `forest-payment` header, or none. Called for each request: again for each half of a
- * request sent in halves. What it holds is the host's own.
+ * request sent in halves, but not when a busy host is sent the same request once more, which
+ * carries the same header (send). What it holds is the host's own.
  */
 export type Payment = (host: string, body: Uint8Array) => string | undefined | Promise<string | undefined>
 /** How to write to a host: as Reach, and the payment for each request, when given. */
@@ -130,6 +138,45 @@ async function sendAll<T>(hosts: string[], path: string, units: T[], encode: Enc
 type Encode<T> = (units: T[]) => { type: string; body: Uint8Array }
 const joinBytes: Encode<Uint8Array> = (units) => ({ type: ENTRIES_TYPE, body: concat(...units) })
 
+/**
+ * One request through `get`. A host that answers busy, 503 with Retry-After in whole seconds, has
+ * done nothing with it (README.md, Hosts), so after that wait, when it is MAX_BUSY_WAIT_MS or less,
+ * the same request goes once more, its payment header included; the request's signal, if any, ends
+ * the wait too. Any other answer, a longer wait, or busy again, is given as it is.
+ */
+async function send(get: typeof fetch, url: string, init: RequestInit): Promise<Response> {
+  const res = await get(url, init)
+  const wait = busyWait(res)
+  if (wait === undefined) return res
+  await res.body?.cancel()
+  await sleep(wait, init.signal ?? undefined)
+  return get(url, init)
+}
+
+/** How long a busy answer asks to wait, in ms: only a 503 with Retry-After in whole seconds, and no more than MAX_BUSY_WAIT_MS. */
+function busyWait(res: Response): number | undefined {
+  const after = res.headers.get('retry-after')
+  if (res.status !== 503 || after === null || !/^[0-9]+$/.test(after)) return undefined
+  const ms = Number(after) * 1000
+  return ms <= MAX_BUSY_WAIT_MS ? ms : undefined
+}
+
+/** A wait of `ms`, which `signal` ends early, with its reason. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason)
+    const stop = () => {
+      clearTimeout(timer)
+      reject(signal!.reason)
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', stop)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', stop, { once: true })
+  })
+}
+
 /** A write's headers: its content type, and the payment, when the function gives one for this request. */
 async function writeHeaders(host: string, type: string, body: Uint8Array, how: WriteHow): Promise<Record<string, string>> {
   const payment = await how.payment?.(host, body)
@@ -142,7 +189,7 @@ async function writeHeaders(host: string, type: string, body: Uint8Array, how: W
  */
 async function post<T>(host: string, path: string, units: T[], encode: Encode<T>, how: WriteHow): Promise<{ status: number; results: Result[] }> {
   const { type, body } = encode(units)
-  const res = await (how.fetch ?? fetch)(`${host}${path}`, { method: 'POST', headers: await writeHeaders(host, type, body, how), body: new Blob([new Uint8Array(body)]), ...(how.redirect && { redirect: how.redirect }) })
+  const res = await send(how.fetch ?? fetch, `${host}${path}`, { method: 'POST', headers: await writeHeaders(host, type, body, how), body: new Blob([new Uint8Array(body)]), ...(how.redirect && { redirect: how.redirect }) })
   let results: Result[] = []
   if (res.status === 200) {
     results = (await res.text())
@@ -183,8 +230,8 @@ export async function readPage(host: string, options: ReadOptions & ReadHow & { 
   const get = options.fetch ?? fetch
   const after = options.after ?? 0
   const res = options.folder !== undefined
-    ? await get(`${host}/v1/folder`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder: options.folder, ...(options.paths && { paths: options.paths }), after }), ...how })
-    : await get(`${host}/v1/entries?after=${after}`, how)
+    ? await send(get, `${host}/v1/folder`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder: options.folder, ...(options.paths && { paths: options.paths }), after }), ...how })
+    : await send(get, `${host}/v1/entries?after=${after}`, how)
   if (!res.ok) throw new Error(`${host} answered ${res.status}`)
   const { rows, cursor, refused } = await rowsOf(res, host, options.maxBytes ?? MAX_ENTRY_READ, (bytes) => {
     const e = readEntry(bytes)
@@ -335,7 +382,7 @@ export async function readItems(host: string, address: string, options: { after?
   const out: ItemPage = { rows: [], cursor: options.after ?? 0, refused: [] }
   for (;;) {
     let last = out.cursor
-    const res = await (options.fetch ?? fetch)(`${host}/v1/conversation`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address, after: out.cursor }), signal, ...(options.redirect && { redirect: options.redirect }) })
+    const res = await send(options.fetch ?? fetch, `${host}/v1/conversation`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address, after: out.cursor }), signal, ...(options.redirect && { redirect: options.redirect }) })
     if (!res.ok) throw new Error(`${host} answered ${res.status}`)
     const page = await rowsOf(res, host, options.maxBytes ?? MAX_ENTRY_READ, (bytes): ItemRow => {
       const { value, rest } = hostText(bytes)
@@ -368,7 +415,7 @@ export async function listKnocks(host: string, request: Signed, options: { after
   const folder = request.value.folder
   const out: KnockPage = { rows: [], cursor: options.after ?? 0, refused: [] }
   for (;;) {
-    const res = await (options.fetch ?? fetch)(`${host}/v1/knocks/list?after=${out.cursor}`, { method: 'POST', headers: { 'content-type': ENTRIES_TYPE }, body: new Blob([new Uint8Array(request.bytes)]), signal, ...(options.redirect && { redirect: options.redirect }) })
+    const res = await send(options.fetch ?? fetch, `${host}/v1/knocks/list?after=${out.cursor}`, { method: 'POST', headers: { 'content-type': ENTRIES_TYPE }, body: new Blob([new Uint8Array(request.bytes)]), signal, ...(options.redirect && { redirect: options.redirect }) })
     await refusal(res, host)
     const page = await rowsOf(res, host, options.maxBytes ?? MAX_ENTRY_READ, (bytes): KnockRow => {
       const { value, rest, blocks } = hostText(bytes)
@@ -388,7 +435,7 @@ export async function listKnocks(host: string, request: Signed, options: { after
 /** Remove one of a folder's knocks (POST /v1/knocks/remove), with a signed remove request (removeRequest): its knock id is closed there for good. */
 export async function removeKnock(host: string, request: Signed, how: Reach = {}): Promise<Outcome> {
   try {
-    const res = await (how.fetch ?? fetch)(`${host}/v1/knocks/remove`, { method: 'POST', headers: { 'content-type': ENTRIES_TYPE }, body: new Blob([new Uint8Array(request.bytes)]), ...(how.redirect && { redirect: how.redirect }) })
+    const res = await send(how.fetch ?? fetch, `${host}/v1/knocks/remove`, { method: 'POST', headers: { 'content-type': ENTRIES_TYPE }, body: new Blob([new Uint8Array(request.bytes)]), ...(how.redirect && { redirect: how.redirect }) })
     const answer = (await res.json().catch(() => ({ ok: false }))) as Omit<Outcome, 'host' | 'status'>
     return { host, status: res.status, ...answer, ok: res.ok && answer.ok }
   } catch (err) {
@@ -458,7 +505,7 @@ export async function upload(hosts: string[], bytes: Uint8Array, type: string, h
   return Promise.all(
     hosts.map(async (host): Promise<Outcome> => {
       try {
-        const res = await (how.fetch ?? fetch)(`${host}/v1/files/${name.sha256}`, { method: 'PUT', headers: await writeHeaders(host, type, bytes, how), body, ...(how.redirect && { redirect: how.redirect }) })
+        const res = await send(how.fetch ?? fetch, `${host}/v1/files/${name.sha256}`, { method: 'PUT', headers: await writeHeaders(host, type, bytes, how), body, ...(how.redirect && { redirect: how.redirect }) })
         const answer = (await res.json().catch(() => ({ ok: false }))) as Omit<Outcome, 'host' | 'status'>
         return { host, status: res.status, ...answer, ok: res.ok && answer.ok }
       } catch (err) {
@@ -477,12 +524,12 @@ export async function upload(hosts: string[], bytes: Uint8Array, type: string, h
  */
 export async function getFile(url: string, how: Reach & { signal: AbortSignal }): Promise<Response> {
   const get = how.fetch ?? fetch
-  if (how.redirect === 'error') return get(url, { signal: how.signal, redirect: 'error' })
+  if (how.redirect === 'error') return send(get, url, { signal: how.signal, redirect: 'error' })
   for (let hops = 0; ; hops++) {
-    const res = await get(url, { signal: how.signal, redirect: 'manual' })
+    const res = await send(get, url, { signal: how.signal, redirect: 'manual' })
     // A browser hides where a redirect leads (an opaque redirect), so nothing here can check it:
     // there the read is sent once more, for the browser to follow under its own rules.
-    if (res.type === 'opaqueredirect') return get(url, { signal: how.signal })
+    if (res.type === 'opaqueredirect') return send(get, url, { signal: how.signal })
     const location = res.headers.get('location')
     if (!REDIRECT_STATUS.has(res.status) || location === null) return res
     await res.body?.cancel()

@@ -3,12 +3,12 @@
 // for hosts' own tests. Node only: it listens with node:http, so the package's root carries none of
 // it. It holds what it takes in memory and chooses nothing of its own: it takes any size, any
 // number of entries, items or knocks and any file type, refuses nothing by its own choice, keeps
-// every conversation, and answers a page whole unless a test sets `page`. It takes entries and
-// knocks in, and checks list and remove requests, with the package's own intake checks (intake.ts).
-// It knows its own origin, as a host knows it from its settings: given, or its loopback address once
-// it listens. Each write, an entry's, a file's, an item's or a knock's, is given its request's
-// `forest-payment` header, which this host ignores. A host someone runs, with its storage and its
-// choices, is a product, and lives outside the standard.
+// every conversation, answers a page whole unless a test sets `page`, and is never busy unless a
+// test sets `busy`. It takes entries and knocks in, and checks list and remove requests, with the
+// package's own intake checks (intake.ts). It knows its own origin, as a host knows it from its
+// settings: given, or its loopback address once it listens. Each write, an entry's, a file's, an
+// item's or a knock's, is given its request's `forest-payment` header, which this host ignores. A
+// host someone runs, with its storage and its choices, is a product, and lives outside the standard.
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -42,6 +42,11 @@ export class TestHost {
   origin: string
   /** How many entries a page holds: every one, unless a test says otherwise. */
   page = Infinity
+  /**
+   * Busy, when a test sets it: the next request is answered 503 with this Retry-After, in seconds,
+   * before its body is read, and `busy` is cleared.
+   */
+  busy?: number
   private readonly now: () => number
   /** What it holds, in the order taken: only what counts, one entry a path. */
   private rows: Row[] = []
@@ -267,6 +272,11 @@ export class TestHost {
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse) {
+    if (this.busy !== undefined) {
+      const after = this.busy
+      this.busy = undefined
+      return void res.writeHead(503, { 'retry-after': String(after) }).end()
+    }
     const url = URL.parse(req.url ?? '/', 'http://host.invalid')
     if (!url) return void res.writeHead(400).end()
     const file = FILE_PATH.exec(url.pathname)?.[1]

@@ -6,9 +6,10 @@
 //
 // A refusal the host API lets a host make by its own choice is no failure: the first profile entry
 // of a folder it does not hold yet, an entry, a file, an item or a knock it does not take, a size or
-// a number it does not take. What such a refusal stops is reported unchecked, with why. To check it
-// all on a host that charges to join, give a seed whose folders under CHECK_LABELS the host holds
-// already, and on a host that charges for writes, its payment.
+// a number it does not take, or a request it is busy for (503), which the check does not wait on.
+// What such a refusal stops is reported unchecked, with why. To check it all on a host that charges
+// to join, give a seed whose folders under CHECK_LABELS the host holds already, and on a host that
+// charges for writes, its payment.
 //
 // A folder of the seed the host holds already is first deleted and started again, with new keys and
 // its knock key's count past the one it used: a key once listed stays listed, ended, for good, so
@@ -79,13 +80,30 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
   /** Whether the host holds both folders. */
   let holds = false
 
+  /** Why the check under way stopped, once the host answered it 503: set by hostFetch. */
+  let busy: string | undefined
+  /**
+   * The fetch of every request the check sends, its reads through the client included: a 503 is
+   * the host's own choice, busy, and stops the check it is in, unchecked, with no wait. A read that
+   * skips a host that fails (readFolder, fetchFile) hides that stop, so `run` reads `busy` too.
+   */
+  const hostFetch: typeof fetch = async (input, init) => {
+    const res = await fetch(input, init)
+    if (res.status !== 503) return res
+    await res.body?.cancel()
+    busy = 'the host answered 503, busy, by its own choice'
+    throw new Unchecked(busy)
+  }
+  const reach = { fetch: hostFetch }
+
   const results: HostCheck[] = []
   const run = async (name: string, check: () => Promise<void>) => {
+    busy = undefined
     try {
       await check()
       results.push({ name, status: 'ok' })
     } catch (err) {
-      results.push({ name, status: err instanceof Unchecked ? 'unchecked' : 'failed', why: (err as Error).message })
+      results.push({ name, status: err instanceof Unchecked || busy ? 'unchecked' : 'failed', why: busy ?? (err as Error).message })
     }
   }
   const needsFolders = () => {
@@ -102,7 +120,7 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
   }
   /** One entry, item, knock or flag, alone in a request: the host's one result for it. A 413 is a size the host does not take. */
   const send = async (path: string, body: Uint8Array, options: { type?: string; pay?: boolean } = {}): Promise<Result> => {
-    const res = await fetch(`${host}${path}`, { method: 'POST', headers: await headers(options.type ?? ENTRIES_TYPE, body, options.pay ?? true), body: new Uint8Array(body) })
+    const res = await hostFetch(`${host}${path}`, { method: 'POST', headers: await headers(options.type ?? ENTRIES_TYPE, body, options.pay ?? true), body: new Uint8Array(body) })
     if (res.status === 413) {
       await res.body?.cancel()
       return { i: 0, ok: false, error: 'size' }
@@ -130,14 +148,14 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
   /** Signed requests to list or remove knocks the host refuses, each answered 400 with its code. */
   const refusesRequests = async (path: string, cases: Array<[body: Uint8Array, code: string, what: string]>) => {
     for (const [body, code, what] of cases) {
-      const res = await fetch(`${host}${path}`, { method: 'POST', headers: { 'content-type': ENTRIES_TYPE }, body: new Uint8Array(body) })
+      const res = await hostFetch(`${host}${path}`, { method: 'POST', headers: { 'content-type': ENTRIES_TYPE }, body: new Uint8Array(body) })
       const answer = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
       expect(res.status === 400 && answer.ok === false && answer.error === code, `${what}: answered ${res.status} ${answer.error ?? ''}, not 400 ${code}`)
     }
   }
   /** Bytes put to the host as a file, by their hash: `ok`, the host's message, or its status and error. A refusal by its own choice stops the check, unchecked. */
   const put = async (sha256: string, type: string, body: Uint8Array) => {
-    const res = await fetch(`${host}/v1/files/${sha256}`, { method: 'PUT', headers: await headers(type, body), body: new Uint8Array(body) })
+    const res = await hostFetch(`${host}/v1/files/${sha256}`, { method: 'PUT', headers: await headers(type, body), body: new Uint8Array(body) })
     if (res.status === 413) throw new Unchecked('the host refused a file for its size, by its own choice')
     const answer = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; message?: string }
     if (!answer.ok && OWN_CHOICE.includes(answer.error ?? '')) throw new Unchecked(`the host refused a file by its own choice: ${answer.error}`)
@@ -145,11 +163,11 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
   }
   /** A file read as a reader reads it (getFile): a redirect to the bytes is an answer, as long as fetchFile could follow it. */
   const fetched = async (sha256: string) => {
-    const res = await getFile(`${host}/v1/files/${sha256}`, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) })
+    const res = await getFile(`${host}/v1/files/${sha256}`, { signal: AbortSignal.timeout(READ_TIMEOUT_MS), ...reach })
     return { status: res.status, type: res.headers.get('content-type'), bytes: new Uint8Array(await res.arrayBuffer()) }
   }
   const takeEntry = (e: Entry, what: string, pay = true) => take('/v1/entries', e.bytes, what, { pay })
-  const ids = async (folder: string) => (await readAll(host, { folder })).entries.map((e) => e.id)
+  const ids = async (folder: string) => (await readAll(host, { folder, ...reach })).entries.map((e) => e.id)
   /** An entry's text changed, or replaced by `text`, its locked bytes and signature kept: what a host refuses by its fields, before the signature. */
   const reframe = (e: Entry, change: { [key: string]: Json } | string) =>
     blocks(utf8(typeof change === 'string' ? change : canonical({ ...(e.fields as unknown as { [key: string]: Json }), ...change })), e.locked, e.signature)
@@ -173,7 +191,7 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
   }
   /** A folder started: a delete first, if the host holds the folder already, then a profile entry with a new key, starting now, its knock key past any it used. */
   const start = async (f: Folder) => {
-    const held = (await readAll(host, { folder: f.id })).entries
+    const held = (await readAll(host, { folder: f.id, ...reach })).entries
     for (const e of held) last = Math.max(last, e.fields.time)
     const was = held.find((e) => e.fields.path === 'profile')
     if (was) await takeEntry(profileEntry(f.main, null, time()), 'a delete at a folder’s profile')
@@ -208,14 +226,14 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
     holds = true
     const written = entry(a.writer, 'check/one', { check: 'one' }, time())
     await takeEntry(written, 'an entry')
-    const one = await readAll(host, { folder: a.id })
+    const one = await readAll(host, { folder: a.id, ...reach })
     expect(one.refused.length === 0, `the folder’s read served ${one.refused.length} entries that do not check`)
     expect(one.entries.every((e) => e.fields.folder === a.id), 'one folder’s read served another’s entries')
     expect(JSON.stringify(one.entries.slice(-2).map((e) => e.id)) === JSON.stringify([a.profile!.id, written.id]), 'the folder’s read did not serve the entries last taken, in the order taken')
     let after = one.cursor - 1
     for (let pages = 0; ; pages++) {
       // Everyone's after a cursor: the last entry taken is there, on some page.
-      const page = await readPage(host, { after: Math.max(after, 0) })
+      const page = await readPage(host, { after: Math.max(after, 0), ...reach })
       if (page.entries.some((e) => e.id === written.id)) break
       expect(page.entries.length + page.refused.length > 0 && pages < 100, 'everyone’s entries did not include the last one taken')
       after = page.cursor
@@ -292,13 +310,13 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
 
   await run('reads after a cursor, one folder’s, and ends with an empty page at the cursor asked with', async () => {
     needsFolders()
-    const { cursor } = await readAll(host, { folder: a.id })
-    const empty = await readPage(host, { folder: a.id, after: cursor })
+    const { cursor } = await readAll(host, { folder: a.id, ...reach })
+    const empty = await readPage(host, { folder: a.id, after: cursor, ...reach })
     expect(empty.entries.length === 0 && empty.refused.length === 0, 'a page after the last entry was not empty')
     expect(empty.cursor === cursor, `an empty page gave the cursor ${empty.cursor}, not the one asked with, ${cursor}`)
     const next = entry(a.writer, 'check/four', { check: 'four' }, time())
     await takeEntry(next, 'an entry')
-    const since = await readPage(host, { folder: a.id, after: cursor })
+    const since = await readPage(host, { folder: a.id, after: cursor, ...reach })
     expect(JSON.stringify(since.entries.map((e) => e.id)) === JSON.stringify([next.id]), 'the folder’s read after the cursor did not serve the one entry taken since')
   })
 
@@ -333,13 +351,13 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
     expect(one.number === 1 && two.number === 2, `a new conversation’s first two items were numbered ${one.number} and ${two.number}, not 1 and 2`)
     const again = await send('/v1/items', first.bytes)
     expect(again.ok && again.number === 1, `the same item again: answered ${again.ok ? `number ${again.number}` : again.error}, not ok with its number, 1`)
-    const all = await readItems(host, address)
+    const all = await readItems(host, address, reach)
     expect(all.refused.length === 0, `the conversation’s read served ${all.refused.length} items that do not check`)
     expect(JSON.stringify(all.rows.map((r) => [r.number, hex.encode(r.item.bytes)])) === JSON.stringify([[1, hex.encode(first.bytes)], [2, hex.encode(reply.bytes)]]), 'the conversation’s read did not serve its items, numbered, in the order taken')
     expect(all.rows.every((r) => Math.abs(r.time - Date.now()) < MAX_FUTURE_MS), 'an item’s time is not when the host took it')
-    const since = await readItems(host, address, { after: 1 })
+    const since = await readItems(host, address, { after: 1, ...reach })
     expect(since.rows.length === 1 && since.rows[0]!.number === 2 && since.cursor === 2, 'the read after number 1 did not serve item 2 alone')
-    const view = await viewConversation(host, all.rows, conversation, profileAt([host], Date.now()))
+    const view = await viewConversation(host, all.rows, conversation, profileAt([host], Date.now(), reach))
     expect(view.start !== null && view.items.length === 2, 'the conversation’s items do not count for a reader: its start and its message')
   })
 
@@ -367,12 +385,12 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
     const answer = await put(locked.file.sha256, LOCKED_FILE_TYPE, locked.bytes)
     expect(answer === 'ok', `the locked file an item names: answered ${answer}, not ok`)
     // b's app: the item, opened with the conversation's key, then the file from the conversation's host.
-    const row = (await readItems(host, await addressOf(conversation), { after: number! - 1 })).rows[0]
+    const row = (await readItems(host, await addressOf(conversation), { after: number! - 1, ...reach })).rows[0]
     expect(row !== undefined && row.number === number, 'the conversation’s read did not serve the item')
     const opened = await openItem(row.item, conversation)
     const file = opened.kind === 'message' ? opened.fields.files?.[0] : undefined
     expect(file !== undefined && file.sha256 === locked.file.sha256, 'the item did not carry the locked file')
-    const got = await fetchFile([host], file.sha256)
+    const got = await fetchFile([host], file.sha256, reach)
     expect(got !== null && got.type === LOCKED_FILE_TYPE, `the host did not serve the locked file with its hash, as ${LOCKED_FILE_TYPE}`)
     expect(hex.encode(await openFile(file, got.bytes)) === hex.encode(plain) && file.type === type, 'the locked file did not open to the bytes locked, of the type the item gives')
   })
@@ -405,10 +423,10 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
     left = good
     const again = await send('/v1/knocks', (await knock(conversation, host, b.profile!)).bytes)
     expect(again.ok, `another knock with the same id: answered ${again.error}, not ok, as already here`)
-    const page = await listKnocks(host, listRequest(b.writer, time()))
+    const page = await listKnocks(host, listRequest(b.writer, time()), reach)
     const held = page.rows.find((r) => r.kind === 'knock' && r.knock.fields.knock === good.fields.knock)
     expect(held?.kind === 'knock' && hex.encode(held.knock.bytes) === hex.encode(good.bytes), 'the list did not serve the first knock with its id, whole')
-    const opened = await openKnock(held, await knockKeys(b), { profileOf: profileAt([host], Date.now()) })
+    const opened = await openKnock(held, await knockKeys(b), { profileOf: profileAt([host], Date.now(), reach), ...reach })
     expect(hex.encode(opened.conversationKey) === hex.encode(conversation), 'b’s key did not open the knock to a’s conversation')
   })
 
@@ -416,10 +434,10 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
     needsFolders()
     if (!left) throw new Unchecked('no knock was left to list: the check that leaves one stopped first')
     const request = listRequest(b.writer, time())
-    const all = await listKnocks(host, request)
+    const all = await listKnocks(host, request, reach)
     expect(all.refused.length === 0, `the list served ${all.refused.length} knocks that do not check, or are another folder’s`)
     expect(all.rows.some((r) => r.kind === 'knock' && r.knock.fields.knock === left!.fields.knock), 'the list did not serve the knock left')
-    const empty = await listKnocks(host, request, { after: all.cursor })
+    const empty = await listKnocks(host, request, { after: all.cursor, ...reach })
     expect(empty.rows.length === 0 && empty.cursor === all.cursor, 'a list after the cursor was not empty, at the cursor asked with')
     const signed = (value: { [key: string]: Json }, key = b.writer.key) => signText(value, (bytes) => sign(key, bytes)).bytes
     const fields = { v: 1, folder: b.id, key: b.writer.id, time: time(), request: 'list' }
@@ -441,18 +459,18 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
     needsFolders()
     if (!left) throw new Unchecked('no knock was left to flag: the check that leaves one stopped first')
     const request = listRequest(b.writer, time())
-    const { cursor } = await listKnocks(host, request)
+    const { cursor } = await listKnocks(host, request, reach)
     const raised = await flag(b.id, left.fields.knock)
     expect(raised.ok, `a flag on a knock it holds: answered ${raised.error}`)
     const none = await flag(b.id, base58.encode(crypto.getRandomValues(new Uint8Array(32))))
     expect(!none.ok && none.error === 'unknown', `a flag on no knock it holds: answered ${none.ok ? 'ok' : none.error}, not unknown`)
     const shape = await send('/v1/flags', utf8(JSON.stringify([{ to: 'x', knock: left.fields.knock }])), { type: 'application/json', pay: false })
     expect(!shape.ok && shape.error === 'shape', `a flag for no folder id: answered ${shape.ok ? 'ok' : shape.error}, not shape`)
-    const since = await listKnocks(host, request, { after: cursor })
+    const since = await listKnocks(host, request, { after: cursor, ...reach })
     const row = since.rows.find((r) => r.kind === 'flag' && r.id === left!.fields.knock)
     expect(row?.kind === 'flag' && Math.abs(row.flag - Date.now()) < MAX_FUTURE_MS, 'the list after the cursor did not serve the flagged knock as its id and flag time')
     expect(!since.rows.some((r) => r.kind === 'knock' && r.knock.fields.knock === left!.fields.knock), 'the list after the cursor served the flagged knock whole again')
-    const whole = (await listKnocks(host, request)).rows.filter((r) => (r.kind === 'knock' ? r.knock.fields.knock : r.id) === left!.fields.knock)
+    const whole = (await listKnocks(host, request, reach)).rows.filter((r) => (r.kind === 'knock' ? r.knock.fields.knock : r.id) === left!.fields.knock)
     expect(whole.length === 1 && whole[0]!.kind === 'knock' && whole[0]!.flag === row.flag, 'the list from the start did not serve the knock whole, once, with its latest flag time')
   })
 
@@ -461,10 +479,10 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
     if (!left) throw new Unchecked('no knock was left to remove: the check that leaves one stopped first')
     const id = left.fields.knock
     await refusesRequests('/v1/knocks/remove', [[listRequest(b.writer, time()).bytes, 'shape', 'a list request sent to remove']])
-    const res = await fetch(`${host}/v1/knocks/remove`, { method: 'POST', headers: { 'content-type': ENTRIES_TYPE }, body: new Uint8Array(removeRequest(b.writer, id, time()).bytes) })
+    const res = await hostFetch(`${host}/v1/knocks/remove`, { method: 'POST', headers: { 'content-type': ENTRIES_TYPE }, body: new Uint8Array(removeRequest(b.writer, id, time()).bytes) })
     const answer = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
     expect(res.status === 200 && answer.ok === true, `a remove request: answered ${res.status} ${answer.error ?? ''}`)
-    const listed = await listKnocks(host, listRequest(b.writer, time()))
+    const listed = await listKnocks(host, listRequest(b.writer, time()), reach)
     expect(!listed.rows.some((r) => (r.kind === 'knock' ? r.knock.fields.knock : r.id) === id), 'the list still served the knock removed')
     await refuses('/v1/knocks', [[(await knock(conversation, host, b.profile!)).bytes, 'closed', 'a knock whose id was removed']])
     const closed = await flag(b.id, id)
@@ -478,13 +496,13 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
     const before = await knock(other, host, b.profile!)
     await leave(before, 'a knock')
     await start(b)
-    const after = await listKnocks(host, listRequest(b.writer, time()))
+    const after = await listKnocks(host, listRequest(b.writer, time()), reach)
     expect(!after.rows.some((r) => r.kind === 'knock' && r.knock.fields.knock === before.fields.knock), 'the list served a knock taken before the folder was deleted')
     // Dropped, not closed: the same id is taken again, at the new knock key.
     const again = await knock(other, host, b.profile!)
     await leave(again, 'a knock dropped by a delete, again')
     await profile(b, { ...b.body, start: time() }, 'a profile entry that starts the folder again')
-    const kept = await listKnocks(host, listRequest(b.writer, time()))
+    const kept = await listKnocks(host, listRequest(b.writer, time()), reach)
     expect(kept.rows.some((r) => r.kind === 'knock' && r.knock.fields.knock === again.fields.knock), 'a later start dropped a knock')
   })
 
