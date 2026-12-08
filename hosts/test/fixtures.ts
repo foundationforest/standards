@@ -19,11 +19,6 @@ export const FOLDER = folderIdOf(main.publicKey)
 export const other = await mainKey(new Uint8Array(32).fill(7), 'tutoring/student')
 export const OTHER_FOLDER = folderIdOf(other.publicKey)
 
-/** The student's one access key, and the student writing with it. */
-export const STUDENT = '5'.repeat(32)
-export const student = await accessKey(other.secret, STUDENT)
-export const asStudent: Writer = { folder: OTHER_FOLDER, id: STUDENT, key: student }
-
 /** keys/'s two pinned access keys of tutoring/tutor: a phone's and a laptop's. */
 export const [PHONE, LAPTOP] = KEYS.accessKeys.map((k: { id: string }) => k.id) as [string, string]
 export const phone = await accessKey(main.secret, PHONE)
@@ -36,7 +31,6 @@ export const HOST_B = 'https://host-b.example'
 
 export const T0 = Date.UTC(2026, 9, 2, 12, 0, 0)
 export const MINUTE = 60_000
-export const DAY = 86_400_000
 
 /** A listed key: the phone's unless another is given. */
 export const listed = (rights: Right[], key = phone, id = PHONE): ListedKey => listKey(key, id, rights)

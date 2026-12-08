@@ -43,7 +43,7 @@ export function bytesOf(text: unknown, length?: number): Uint8Array | null {
   }
 }
 
-/** 32 bytes from base58, in their one spelling: a folder id, or a profile id. Anything else is null. */
+/** 32 bytes from base58, in their one spelling: a folder id, or an id a package built on hosts spells the same way. Anything else is null. */
 export function idBytesOf(text: unknown): Uint8Array | null {
   if (typeof text !== 'string' || text.length < 32 || text.length > 44) return null
   try {

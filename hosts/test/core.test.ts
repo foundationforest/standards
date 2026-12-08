@@ -46,6 +46,7 @@ test("the profile entry's folder id is the main key's public key in base58, its 
 test("the text's rules, each with its code", () => {
   const cases: Array<[string, Partial<Fields> & { [k: string]: unknown }, string]> = [
     ['v must be 1', { v: 2 as 1 }, 'version'],
+    ['v 2, with a field this version does not know: the version is read first', { v: 2 as 1, extra: 1 }, 'version'],
     ['a field nobody knows', { extra: 1 }, 'shape'],
     ['a folder id that is not one', { folder: 'abc' }, 'shape'],
     ['an upper-case path', { path: 'Listing/a' }, 'path'],

@@ -2,7 +2,7 @@
   "name": "@foundationforest/hosts",
   "version": "0.0.0",
   "private": true,
-  "description": "Forest hosts: folders on open hosts, each at its main key, and conversations between them. Entries and their framing, the profile entry with its access keys, rights and notes, one-way updates that always merge, which entry counts, locked entries and files, conversations with their items, knocks and flags, the host API's eleven requests, a client, the host check, and an in-memory test host.",
+  "description": "Forest hosts: folders on open hosts, each at its main key. Entries and their framing, the profile entry with its access keys, rights and notes, one-way updates and how two merge, which entry counts, locked entries and files, the host API's five requests, a client, the host check, and an in-memory test host.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {

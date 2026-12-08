@@ -1,6 +1,5 @@
 // The library as a browser runs it: with no Buffer. Node's global is taken away before the library
-// loads; then a folder goes to two real hosts and is read back, a locked entry among it; and a
-// conversation starts, knocks, and is read back through its knock.
+// loads; then a folder goes to two real hosts and is read back, a locked entry among it.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -9,17 +8,13 @@ import { test } from 'node:test'
 // it: Node loads the dependencies' Node builds, where a browser's bundler takes their browser builds.
 const buffer = globalThis.Buffer
 Object.defineProperty(globalThis, 'Buffer', { configurable: true, get: () => (/\(node:|at node:|\/node_modules\//.test(new Error().stack?.split('\n')[2] ?? '') ? buffer : undefined) })
-const { folderKey, newKey } = await import('@foundationforest/keys')
-const { addItems, knockMembers, listKnocks, openKnock, profileAt, readAll, readFolder, write } = await import('../src/client.ts')
-const { messageItem, startItem } = await import('../src/conversations.ts')
-const { profileEntry } = await import('../src/entry.ts')
-const { listRequest } = await import('../src/knocks.ts')
-const { listKnock } = await import('../src/notes.ts')
+const { folderKey } = await import('@foundationforest/keys')
+const { readAll, readFolder, write } = await import('../src/client.ts')
 const { entry } = await import('../src/entry.ts')
 const { lockedEntry, openEntry } = await import('../src/locked.ts')
 const { giveNotes, openNote } = await import('../src/notes.ts')
 const { keysOf } = await import('../src/profile.ts')
-const { FOLDER, OTHER_FOLDER, PHONE, STUDENT, T0, asPhone, asStudent, listed, listingBody, main, other, phone, profile, profileBody, student } = await import('./fixtures.ts')
+const { FOLDER, PHONE, T0, asPhone, listed, listingBody, main, phone, profile, profileBody } = await import('./fixtures.ts')
 const { startHost } = await import('./helpers.ts')
 
 test('with no Buffer, a folder goes to two hosts and reads back whole, and its locked entry opens', async () => {
@@ -38,27 +33,5 @@ test('with no Buffer, a folder goes to two hosts and reads back whole, and its l
     assert.equal((await readAll(h2.url)).entries.length, 3)
   } finally {
     await Promise.all([h1.close(), h2.close()])
-  }
-})
-
-test('with no Buffer, a conversation starts at a host, knocks its members, and opens through its knock', async () => {
-  assert.equal(typeof Buffer, 'undefined')
-  const h = await startHost()
-  try {
-    const now = Date.now()
-    const conversations = ['read-conversations', 'write-conversations'] as const
-    const tutor = profile(await giveNotes(main.secret, { hosts: [h.url], knock: await listKnock(main.secret, 1), keys: [listed([...conversations])] }), now)
-    const pupil = profileEntry(other, await giveNotes(other.secret, { hosts: [h.url], knock: await listKnock(other.secret, 1), keys: [listed([...conversations], student, STUDENT)] }), now)
-    await write([h.url], [tutor, pupil])
-    const K = newKey()
-    await addItems(h.url, [await startItem(asPhone, K, h.url, [FOLDER, OTHER_FOLDER], now), await messageItem(asPhone, K, { text: 'hello' }, now)])
-    assert.ok((await knockMembers(K, h.url, [tutor, pupil])).every((m) => m.outcomes[0]!.results[0]!.ok))
-    const [row] = (await listKnocks(h.url, listRequest(asStudent, now))).rows
-    assert.ok(row?.kind === 'knock')
-    const { knockKeys } = await openNote(student, keysOf(pupil.fields.body).find((k) => k.id === STUDENT)!.note!)
-    const opened = await openKnock(row, knockKeys, { profileOf: profileAt([h.url], now) })
-    assert.deepEqual(opened.view.items.map((r) => r.opened.kind), ['start', 'message'])
-  } finally {
-    await h.close()
   }
 })

@@ -1,9 +1,9 @@
 // The host check, run against the test host (src/test-host.ts): every check passes, and again with
-// the same seed. Against a host that charges to join or for every write, or takes only small
-// entries, as the host API lets a host choose, nothing fails, and given a seed whose folders it holds
-// and the payment it asks for, every check runs; so does one that answers a file read with a
-// redirect a reader can follow. Against hosts that break the host API, the check says which promise
-// broke.
+// the same seed. Against a host that charges to join or for every write, refuses a folder coming
+// back, or takes only small entries, as the host API lets a host choose, nothing fails, and given
+// the payment it asks for, every check runs; so does one that answers a file read with a redirect a
+// reader can follow. Against hosts that break the host API, the check says which promise
+// broke. conversations/test/check.test.ts runs the same with conversations' checks after these.
 
 import assert from 'node:assert/strict'
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http'
@@ -11,17 +11,15 @@ import { describe, test } from 'node:test'
 import { mainKey } from '@foundationforest/keys'
 import { CHECK_LABELS, type HostCheck, checkHost } from '../src/check.ts'
 import type { Payment, Result } from '../src/client.ts'
-import { type Entry, PROFILE_PATH, folderIdOf, readEntry, splitEntries } from '../src/entry.ts'
-import { readKnocksRequest } from '../src/knocks.ts'
-import { keysOf } from '../src/profile.ts'
-import { splitUnits } from '../src/signed.ts'
+import { type Entry, PROFILE_PATH, folderIdOf, isNewer, readEntry, splitEntries } from '../src/entry.ts'
+import { hostsOf, keysOf } from '../src/profile.ts'
 import { startHost } from './helpers.ts'
 import type { TestHost } from '../src/test-host.ts'
 
 const statuses = (results: HostCheck[]) => results.map((r) => `${r.status}: ${r.name}${r.why ? `. ${r.why}` : ''}`)
 const failed = (results: HostCheck[]) => results.filter((r) => r.status === 'failed').map((r) => r.name)
 const named = (start: string) => (r: HostCheck) => r.name.startsWith(start)
-const CHECKS = 15
+const CHECKS = 8
 
 /** What the charging host below takes as paid: its own business, here one word. */
 const PAID = 'paid'
@@ -33,14 +31,14 @@ const unpaid = { ok: false, error: 'refused', message: 'pay this host' }
  * profile entry of a folder it holds, unless `always`, which breaks the host API.
  */
 function charge(h: TestHost, always = false) {
-  const [accept, upload, addItems, leaveKnocks] = [h.accept.bind(h), h.upload.bind(h), h.addItems.bind(h), h.leaveKnocks.bind(h)]
+  const [accept, upload] = [h.accept.bind(h), h.upload.bind(h)]
   h.accept = async (bytes, payment) => {
     const out: Result[] = []
     for (const [i, one] of splitEntries(bytes).entries()) {
       let free = false
       try {
         const e = readEntry(one)
-        free = !always && e.fields.path === PROFILE_PATH && h.held(e.fields.folder).some((held) => held.fields.path === PROFILE_PATH)
+        free = !always && e.fields.path === PROFILE_PATH && h.holds(e.fields.folder)
       } catch {
         // What does not check is refused by the host API, before any choice.
       }
@@ -49,8 +47,6 @@ function charge(h: TestHost, always = false) {
     return out
   }
   h.upload = async (name, type, bytes, payment) => (payment === PAID ? upload(name, type, bytes) : unpaid)
-  h.addItems = async (bytes, payment) => (payment === PAID ? addItems(bytes) : splitUnits(bytes, 2).map((_, i) => ({ i, ...unpaid })))
-  h.leaveKnocks = async (bytes, payment) => (payment === PAID ? leaveKnocks(bytes) : splitUnits(bytes, 2).map((_, i) => ({ i, ...unpaid })))
 }
 
 /** The check's folders' profile entries the host holds, by label. */
@@ -77,7 +73,7 @@ describe('the host check', () => {
     }
   })
 
-  test('a host that charges for every write fails nothing; given a seed whose folders it holds and its payment, every check runs', async () => {
+  test('a host that charges for every write fails nothing, and given its payment every check runs: each run joins again', async () => {
     const h = await startHost()
     charge(h)
     try {
@@ -87,10 +83,10 @@ describe('the host check', () => {
       const seed = crypto.getRandomValues(new Uint8Array(32))
       const joined = await checkHost(h.url, { seed, payment: pay })
       assert.ok(joined.every((r) => r.status === 'ok'), statuses(joined).join('\n'))
-      // Held, unpaid: what the host charges for stops a check, and nothing fails.
+      // Held, unpaid: a run deletes its folders and starts them again, which is joining, so nothing runs and nothing fails.
       const held = await checkHost(h.url, { seed })
       assert.deepEqual(failed(held), [], statuses(held).join('\n'))
-      assert.ok(held.some((r) => r.status === 'unchecked'))
+      assert.ok(held.every((r) => r.status === 'unchecked'), statuses(held).join('\n'))
       const again = await checkHost(h.url, { seed, payment: pay })
       assert.ok(again.every((r) => r.status === 'ok'), statuses(again).join('\n'))
     } finally {
@@ -103,6 +99,36 @@ describe('the host check', () => {
     charge(h, true)
     try {
       assert.deepEqual(failed(await checkHost(h.url, { payment: pay })), ['takes a newer profile entry for a folder it holds, unpaid, so a person can always update, and refuses one that goes backward'])
+    } finally {
+      await h.close()
+    }
+  })
+
+  test('a host that refuses a folder coming back, as it may, fails nothing: the check that left stops, unchecked, with why', async () => {
+    const h = await startHost()
+    const accept = h.accept.bind(h)
+    h.accept = async (bytes, payment) => {
+      const out: Result[] = []
+      for (const [i, one] of splitEntries(bytes).entries()) {
+        let coming = false
+        try {
+          // A newer profile entry naming this host, for a folder it has one for and does not hold: its own choice comes after the host API's checks, so an older one is still `older`.
+          const e = readEntry(one)
+          const had = h.held(e.fields.folder).find((held) => held.fields.path === PROFILE_PATH)
+          coming = e.fields.path === PROFILE_PATH && had !== undefined && isNewer(e, had) && !h.holds(e.fields.folder) && hostsOf(e.fields.body).includes(h.origin)
+        } catch {
+          // What does not check is refused by the host API, before any choice.
+        }
+        out.push(coming ? { i, ok: false, error: 'refused', message: 'no coming back here' } : { ...(await accept(one, payment))[0]!, i })
+      }
+      return out
+    }
+    try {
+      const results = await checkHost(h.url)
+      assert.deepEqual(failed(results), [], statuses(results).join('\n'))
+      const unchecked = results.filter((r) => r.status === 'unchecked')
+      assert.equal(unchecked.length, 1)
+      assert.ok(named('keeps only the profile entry of a folder that left')(unchecked[0]!) && unchecked[0]!.why!.includes('no coming back here'), statuses(results).join('\n'))
     } finally {
       await h.close()
     }
@@ -122,7 +148,7 @@ describe('the host check', () => {
     }
   })
 
-  test('a host that answers a file read with a redirect passes, while a reader can follow it; a redirect to http off loopback fails both file checks', async () => {
+  test('a host that answers a file read with a redirect passes, while a reader can follow it; a redirect to http off loopback fails both checks that read a file', async () => {
     const h = await startHost()
     // A front for the host: a file read is a redirect to `to`, and every other request passes to the host as it came.
     let to = h.url
@@ -149,8 +175,8 @@ describe('the host check', () => {
       assert.ok(results.every((r) => r.status === 'ok'), statuses(results).join('\n'))
       to = 'http://example.com'
       const broken = await checkHost(url)
-      assert.deepEqual(failed(broken), [broken[6]!.name, broken[9]!.name])
-      assert.ok(named('takes a file’s bytes')(broken[6]!) && named('takes a locked file')(broken[9]!))
+      assert.deepEqual(failed(broken), [broken[6]!.name, broken[7]!.name])
+      assert.ok(named('takes a file’s bytes')(broken[6]!) && named('keeps only the profile entry of a folder that left')(broken[7]!))
     } finally {
       front.closeAllConnections()
       await new Promise((resolve) => front.close(resolve))
@@ -160,71 +186,45 @@ describe('the host check', () => {
 
   test('a host busy now and then fails nothing: each check it answered 503 is unchecked, and the rest pass', async () => {
     const h = await startHost()
-    // Busy for every file read, and once after it takes its first knock.
+    // Busy for every file read.
     const handle = (h as unknown as { handle: (req: IncomingMessage, res: ServerResponse) => Promise<void> }).handle.bind(h)
     ;(h as unknown as { handle: typeof handle }).handle = (req, res) => {
       if (req.method === 'GET' && req.url!.startsWith('/v1/files/')) h.busy = 0
       return handle(req, res)
     }
-    const leaveKnocks = h.leaveKnocks.bind(h)
-    let knocked = false
-    h.leaveKnocks = async (bytes, payment) => {
-      const out = await leaveKnocks(bytes, payment)
-      if (!knocked && out.some((r) => r.ok)) [knocked, h.busy] = [true, 0]
-      return out
-    }
     try {
       const results = await checkHost(h.url)
       assert.deepEqual(failed(results), [], statuses(results).join('\n'))
       const unchecked = results.filter((r) => r.status === 'unchecked')
-      assert.deepEqual(unchecked.map((r) => r.name), [results[6]!.name, results[9]!.name, results[10]!.name], statuses(results).join('\n'))
-      assert.ok(named('takes a file’s bytes')(results[6]!) && named('takes a locked file')(results[9]!) && named('takes a knock')(results[10]!))
+      assert.deepEqual(unchecked.map((r) => r.name), [results[6]!.name, results[7]!.name], statuses(results).join('\n'))
       assert.ok(unchecked.every((r) => /503/.test(r.why ?? '')))
     } finally {
       await h.close()
     }
   })
 
-  type Knocks = Map<string, Map<string, unknown>>
   const broken: Array<[string, (h: TestHost) => void, string]> = [
-    ['takes the same item again as a new one', (h) => {
-      const addItems = h.addItems.bind(h)
-      h.addItems = async (bytes) => {
-        ;(h as unknown as { numbers: Map<string, number> }).numbers.clear()
-        return addItems(bytes)
-      }
-    }, 'takes items'],
-    ['takes a knock locked to an older knock key', (h) => {
-      const leaveKnocks = h.leaveKnocks.bind(h)
-      h.leaveKnocks = async (bytes) => (await leaveKnocks(bytes)).map((r) => (r.error === 'count' ? { i: r.i, ok: true } : r))
-    }, 'takes a knock'],
-    ['takes a list request by a key listed without read-conversations', (h) => {
-      const knocksRequest = h.knocksRequest.bind(h)
-      h.knocksRequest = (bytes, request) => {
-        const r = knocksRequest(bytes, request)
-        if ('value' in r || r.error !== 'unlisted') return r
-        const asked = readKnocksRequest(bytes)
-        const listed = keysOf(h.view(asked.value.folder).profile?.fields.body).some((k) => k.id === asked.value.key && k.end === undefined)
-        return listed ? asked : r
-      }
-    }, 'lists a folder’s knocks'],
-    ['lists a flagged knock whole again', (h) => {
-      const listKnocks = h.listKnocks.bind(h)
-      h.listKnocks = (folder, after) => {
-        const out = listKnocks(folder, after)
-        return { ...out, rows: out.rows.map((r) => ({ ...r, whole: true })) }
-      }
-    }, 'raises a flag'],
-    ['keeps a folder’s knocks after a delete at its profile', (h) => {
+    ['keeps a folder’s entries after its profile entry no longer names it', (h) => {
       const accept = h.accept.bind(h)
-      const knocks = (h as unknown as { knocks: Knocks }).knocks
+      // A profile entry naming other hosts only is taken as though this host were one of them.
       h.accept = async (bytes, payment) => {
-        const before = new Map([...knocks].map(([folder, held]) => [folder, new Map(held)]))
-        const out = await accept(bytes, payment)
-        for (const [folder, held] of before) if (!knocks.has(folder)) knocks.set(folder, held)
-        return out
+        const origin = h.origin
+        for (const one of splitEntries(bytes)) {
+          try {
+            const e = readEntry(one)
+            const named = hostsOf(e.fields.body)
+            if (e.fields.path === PROFILE_PATH && named.length && !named.includes(origin)) h.origin = named[0]!
+          } catch {
+            // Refused as it is.
+          }
+        }
+        try {
+          return await accept(bytes, payment)
+        } finally {
+          h.origin = origin
+        }
       }
-    }, 'drops a folder’s knocks'],
+    }, 'keeps only the profile entry of a folder that left'],
   ]
   for (const [what, breakIt, check] of broken) {
     test(`a host that ${what} fails the check for it`, async () => {

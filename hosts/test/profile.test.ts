@@ -5,10 +5,9 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { base58 } from '../src/bytes.ts'
 import { type Body, type Entry, type Fields, entry, signEntry } from '../src/entry.ts'
 import { checkProfileBody, checkUpdate, keysOf } from '../src/profile.ts'
-import { endKey, mergeProfiles } from '../src/notes.ts'
+import { endKey, listKnock, mergeProfiles } from '../src/notes.ts'
 import { FOLDER, HOST, LAPTOP, MINUTE, PHONE, T0, asPhone, laptop, listed, listingBody, main, profile, profileBody } from './fixtures.ts'
 import { give, taken } from './helpers.ts'
 import { TestHost } from '../src/test-host.ts'
@@ -38,8 +37,6 @@ test("the profile entry's body: each rule a host checks", () => {
     ['http off loopback', { ...ok, hosts: ['http://host.example'] }],
     ['a host twice', { ...ok, hosts: [HOST, HOST] }],
     ['a label that is not text', { ...ok, label: 1 }],
-    ['a profile id that is not one', { ...ok, profileId: 'abc' }],
-    ['a profile id at or above BN254_R', { ...ok, profileId: base58.encode(new Uint8Array(32).fill(0xff)) }],
     ['knock with no count', { ...ok, knock: {} }],
     ['knock with a field nobody knows', { ...ok, knock: { count: 1, extra: 1 } }],
     ['a knock key of the wrong size', { ...ok, knock: { count: 1, key: 'AAAA' } }],
@@ -53,14 +50,15 @@ test("the profile entry's body: each rule a host checks", () => {
     ['rights not text', { ...ok, keys: [{ ...key, rights: [1] }] }],
     ['an end after the entry', { ...ok, keys: [{ ...key, end: T0 + 1 }] }],
     ['a live key with no encryption key', { ...ok, keys: [{ id: key.id, signing: key.signing, rights: ['write'] }] }],
+    ['a key with a field this code does not know', { ...ok, keys: [{ ...key, limit: 3 }] }],
   ]
   assert.equal(code(() => checkProfileBody(ok, T0)), 'ok')
   for (const [why, body] of bad) assert.equal(code(() => checkProfileBody(body, T0)), 'profile', why)
   // An ended key may drop its encryption key and note; a right nobody knows grants nothing but is no error.
   const { encryption: _, ...endedKey } = key
   assert.equal(code(() => checkProfileBody({ ...ok, keys: [{ ...endedKey, end: T0, rights: ['write', 'fly'] }] }, T0)), 'ok')
-  // A key with a field this code does not know is listed, and counts for nothing.
-  assert.deepEqual(keysOf({ ...ok, keys: [{ ...key, limit: 3 }] }), [])
+  // The standard names no profile id: a field by that name is a market's, and any value passes.
+  assert.equal(code(() => checkProfileBody({ ...ok, profileId: 'abc' }, T0)), 'ok')
 })
 
 test('updates go one way: each backward step is refused, each forward one taken', () => {
@@ -70,7 +68,9 @@ test('updates go one way: each backward step is refused, each forward one taken'
   const cases: Array<[string, Entry, string]> = [
     ['the same', next([phone]), 'ok'],
     ['a key no longer listed', next([]), 'backward'],
-    ['a key with other keys', next([{ ...phone, signing: listed(['write'], laptop, LAPTOP).signing }]), 'backward'],
+    ['a key with another signing key', next([{ ...phone, signing: listed(['write'], laptop, LAPTOP).signing }]), 'backward'],
+    ['a key with another encryption key', next([{ ...phone, encryption: listed(['write'], laptop, LAPTOP).encryption! }]), 'backward'],
+    ['a key ended, its encryption key gone', next([{ id: phone.id, signing: phone.signing, rights: phone.rights, end: T0 + 15 }]), 'ok'],
     ['a right taken away', next([{ ...phone, rights: ['write'] }]), 'backward'],
     ['a right added', next([{ ...phone, rights: ['read', 'write', 'read-conversations'] }]), 'ok'],
     ['a key added', next([phone, listed(['write'], laptop, LAPTOP)]), 'ok'],
@@ -117,6 +117,34 @@ test('two profile entries made apart merge into one every host takes; a host tha
   assert.deepEqual(keys.map((k) => [k.id, k.end, k.encryption !== undefined]), [[PHONE, T0 + 2, false], [LAPTOP, undefined, true]])
   assert.equal(merged.fields.body!.folderKey, 2, 'the phone never held folder key 2')
   for (const h of [h1!, h2!, h3!]) assert.equal(h.view(FOLDER).profile?.id, merged.id)
+})
+
+test('two profile entries that list one id with other public keys do not merge', async () => {
+  const p0 = fieldsOnly(profileBody('calculus', { keys: [listed(['write'])] }), T0)
+  const laptopKeys = listed(['write'], laptop, LAPTOP)
+  for (const [what, swapped] of [
+    ['signing', { ...listed(['write']), signing: laptopKeys.signing }],
+    ['encryption', { ...listed(['write']), encryption: laptopKeys.encryption }],
+  ] as const) {
+    const other = fieldsOnly(profileBody('calculus', { keys: [swapped] }), T0 + 1)
+    await assert.rejects(mergeProfiles(main.secret, p0, other), new RegExp(`two different ${what} keys`), what)
+  }
+})
+
+test('ending a key with read-conversations moves the knock count on, whether or not the folder takes knocks now', async () => {
+  const rights = ['read-conversations'] as const
+  const takes = profileBody('x', { keys: [listed([...rights])], extra: { knock: (await listKnock(main.secret, 2)) as Body } })
+  const stopped = profileBody('x', { keys: [listed([...rights])], extra: { knock: { count: 2 } } })
+  const movedOn = await endKey(main.secret, takes, PHONE, T0)
+  assert.deepEqual(movedOn.knock, await listKnock(main.secret, 3))
+  // Stopped: the next count, still with no key, so the ended key's secret 2 opens no later knock.
+  assert.deepEqual((await endKey(main.secret, stopped, PHONE, T0)).knock, { count: 3 })
+  // Each of two devices ends the other's key, and each moves on to count 3, handing its secret to the
+  // key it kept: the merge ends both, so it moves on again.
+  const both = { ...stopped, keys: [listed([...rights]), listed([...rights], laptop, LAPTOP)] as Body[] }
+  const a = fieldsOnly(await endKey(main.secret, both, PHONE, T0 + 1), T0 + 1)
+  const b = fieldsOnly(await endKey(main.secret, both, LAPTOP, T0 + 2), T0 + 2)
+  assert.deepEqual((await mergeProfiles(main.secret, a, b)).knock, { count: 4 })
 })
 
 test('a merge that ends a key which held the current folder key, in either entry, moves on', async () => {

@@ -13,17 +13,34 @@
 //
 // A flag says "news at this time": a request naming the folder and the knock id, unsigned, since
 // knowing the knock id is all it needs. A key with `read-conversations` lists the folder's knocks, and
-// removes one, with a request it signs: `{ v, folder, key, time, request: "list" }`, or
-// `{ v, folder, key, time, request: "remove", knock }`.
+// removes one, with a request it signs: `{ v, folder, key, time, request: "list", after }`, or
+// `{ v, folder, key, time, request: "remove", knock }`. The list's cursor is inside what is signed, as
+// every read's is inside its body: a copy of a request reads the page it asked for, and no other.
 
 import { ENCRYPTION_KEY_LENGTH, KNOCK_SECRET_LENGTH, knockKeyFrom, lock, open, sign } from '@foundationforest/keys'
-import { b64u, bytesOf, fromUtf8, idBytesOf, utf8 } from './bytes.ts'
-import { type Json, canonical, parseCanonical } from './canonical.ts'
+import {
+  type Entry,
+  type Json,
+  KEY_ID,
+  VERSION,
+  type Writer,
+  blocks,
+  bytesOf,
+  canonical,
+  fromUtf8,
+  idBytesOf,
+  isDelete,
+  knockOf,
+  normalizeOrigin,
+  parseCanonical,
+  readBlocks,
+} from '@foundationforest/hosts'
+import { base64urlnopad as b64u } from '@scure/base'
 import { addressOf, knockIdOf } from './conversations.ts'
-import { type Entry, KEY_ID, VERSION, type Writer, isDelete } from './entry.ts'
 import { fail } from './fail.ts'
-import { knockOf, normalizeOrigin } from './profile.ts'
-import { type Signed, blocks, parseText, readBlocks, readSigned, signText } from './signed.ts'
+import { type Signed, parseText, readSigned, signText } from './signed.ts'
+
+const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text)
 
 /** A knock's outside text: all a host reads. */
 export type KnockFields = { v: 1; to: string; knock: string; count: number }
@@ -42,8 +59,9 @@ const INSIDE = ['v', 'host', 'conversationKey']
 /** Every rule of a knock's outside text. Throws HostError. */
 export function checkKnockFields(value: unknown): asserts value is KnockFields {
   if (!isObject(value)) fail('shape', 'a knock is an object')
-  for (const key of Object.keys(value)) if (!OUTSIDE.includes(key)) fail('shape', `unknown field ${key}`)
+  // The version first: a later version may have fields this one does not know.
   if (value.v !== VERSION) fail('version', 'v must be 1')
+  for (const key of Object.keys(value)) if (!OUTSIDE.includes(key)) fail('shape', `unknown field ${key}`)
   if (!idBytesOf(value.to)) fail('shape', 'to is a folder id')
   if (!idBytesOf(value.knock)) fail('shape', 'knock is a knock id: 32 bytes in base58')
   if (!isCount(value.count)) fail('shape', "count is a knock key's count: a whole number from 1")
@@ -113,16 +131,21 @@ export async function flagsFor(key: Uint8Array, folders: string[]): Promise<Flag
   return Promise.all(folders.map(async (to) => ({ to, knock: await knockIdOf(key, to) })))
 }
 
-/** A host takes a signed list or remove request dated within this many ms of its clock, either way: one request serves every poll for ten minutes. */
+/**
+ * A host takes a signed list or remove request dated within this many ms of its clock, either way:
+ * room for clocks a few minutes apart. Since the window runs both ways, a request works for up to
+ * twice this, twenty minutes, so a copied one stops working within that, and one list request serves
+ * every poll from the same cursor for as long.
+ */
 export const REQUEST_WINDOW_MS = 600_000
 
-/** A request to list or remove a folder's knocks, as signed: which folder, which access key, when, and what. */
-export type KnocksRequestFields = { v: 1; folder: string; key: string; time: number; request: 'list' | 'remove'; knock?: string }
-const REQUEST = ['v', 'folder', 'key', 'time', 'request', 'knock']
+/** A request to list or remove a folder's knocks, as signed: which folder, which access key, when, and what: the page after a cursor, or the knock to remove. */
+export type KnocksRequestFields = { v: 1; folder: string; key: string; time: number; request: 'list' | 'remove'; after?: number; knock?: string }
+const REQUEST = ['v', 'folder', 'key', 'time', 'request', 'after', 'knock']
 
-/** A request to list the folder's knocks, signed by a key with `read-conversations`. A host takes it within REQUEST_WINDOW_MS of its clock. */
-export function listRequest(writer: Writer, time: number): Signed {
-  return signText({ v: VERSION, folder: writer.folder, key: writer.id, time, request: 'list' }, (bytes) => sign(writer.key, bytes))
+/** A request to list the folder's knocks after a cursor (0, the start, when omitted), signed by a key with `read-conversations`. A host takes it within REQUEST_WINDOW_MS of its clock. */
+export function listRequest(writer: Writer, time: number, after = 0): Signed {
+  return signText({ v: VERSION, folder: writer.folder, key: writer.id, time, request: 'list', after }, (bytes) => sign(writer.key, bytes))
 }
 
 /** A request to remove one of the folder's knocks, by its knock id, signed by a key with `read-conversations`. */
@@ -138,14 +161,17 @@ export function removeRequest(writer: Writer, knockId: string, time: number): Si
 export function readKnocksRequest(bytes: Uint8Array): Signed & { value: KnocksRequestFields } {
   const signed = readSigned(bytes)
   const v = signed.value
-  for (const key of Object.keys(v)) if (!REQUEST.includes(key)) fail('shape', `unknown field ${key}`)
+  // The version first: a later version may have fields this one does not know.
   if (v.v !== VERSION) fail('version', 'v must be 1')
+  for (const key of Object.keys(v)) if (!REQUEST.includes(key)) fail('shape', `unknown field ${key}`)
   if (!idBytesOf(v.folder)) fail('shape', 'folder is a folder id')
   if (typeof v.key !== 'string' || !KEY_ID.test(v.key)) fail('key', "key is an access key's id: 32 lower-case hex characters")
   if (!Number.isSafeInteger(v.time) || (v.time as number) < 0) fail('time', 'time is whole milliseconds since 1970')
   if (v.request === 'list') {
     if ('knock' in v) fail('shape', 'a list request names no knock')
+    if (!Number.isSafeInteger(v.after) || (v.after as number) < 0) fail('shape', 'a list request gives after, the cursor: a whole number from 0')
   } else if (v.request === 'remove') {
+    if ('after' in v) fail('shape', 'a remove request gives no cursor')
     if (!idBytesOf(v.knock)) fail('shape', 'a remove request names a knock id')
   } else fail('shape', 'request is list or remove')
   return signed as Signed & { value: KnocksRequestFields }

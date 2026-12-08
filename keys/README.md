@@ -294,8 +294,8 @@ example above.
   proves who wrote it, and the main key, which is post-quantum, lists new keys.
 - The id is a Poseidon hash over BN254's numbers, so any later kind of proof has to work out that
   same hash.
-- Nothing here ties a profile id to a folder: a folder's profile entry states one, and nothing in
-  keys shows it is that folder's.
+- Nothing here ties a profile id to a folder: only a verification proof backs one
+  ([verifiers](../verifiers/README.md)).
 - Whoever learns the proof secret can tell which profiles are one person's, and make proofs as them.
 - The KEM that locking uses has its number in HPKE's registry, but the documents that define it,
   draft-ietf-hpke-pq and X-Wing's own draft, are not final and can still change.

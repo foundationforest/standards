@@ -5,16 +5,16 @@
 import assert from 'node:assert/strict'
 import { type TestContext, test } from 'node:test'
 import { type AccessKey, accessKey, lock, mainKey, newKey, sign } from '@foundationforest/keys'
-import { b64u, base58, utf8 } from '../src/bytes.ts'
-import { canonical } from '../src/canonical.ts'
-import { type KnockRow, addItems, leaveKnocks, listKnocks, openKnock, profileAt, raiseFlags, readItems, removeKnock, write } from '../src/client.ts'
-import { addressOf, knockIdOf, startItem } from '../src/conversations.ts'
-import { type Body, type Entry, type Writer, profileEntry } from '../src/entry.ts'
-import { HostError } from '../src/fail.ts'
-import { type Knock, flagsFor, knock, listRequest, readKnock, removeRequest, unlockKnock } from '../src/knocks.ts'
-import { endKey, giveNotes, listKey, listKnock, openNote } from '../src/notes.ts'
-import { type Right } from '../src/profile.ts'
-import { blocks, signText } from '../src/signed.ts'
+import { b64u, base58, utf8 } from './lib.ts'
+import { type Json, canonical } from './lib.ts'
+import { type KnockRow, addItems, leaveKnocks, listKnocks, openKnock, profileAt, raiseFlags, readItems, removeKnock, write } from './lib.ts'
+import { addressOf, knockIdOf, startItem } from './lib.ts'
+import { type Body, type Entry, type Writer, profileEntry } from './lib.ts'
+import { HostError } from './lib.ts'
+import { type Knock, flagsFor, knock, listRequest, readKnock, removeRequest, unlockKnock } from './lib.ts'
+import { endKey, giveNotes, listKey, listKnock, openNote } from './lib.ts'
+import { type Right } from './lib.ts'
+import { blocks, signText } from './lib.ts'
 import { FOLDER, HOST_B, LAPTOP, MINUTE, OTHER_FOLDER, PHONE, STUDENT, asLaptop, asPhone, asStudent, laptop, main, other, phone, student } from './fixtures.ts'
 import { startHost } from './helpers.ts'
 
@@ -46,10 +46,15 @@ async function leave(at: string, k: Knock): Promise<string> {
 
 /** What a list request gets: the rows, or the code a host refused it with. */
 const listed = (at: string, writer: Writer, time = Date.now(), after?: number) =>
-  listKnocks(at, listRequest(writer, time), { ...(after !== undefined && { after }) }).then(
+  listKnocks(at, writer, time, { ...(after !== undefined && { after }) }).then(
     (page) => page,
     (err: HostError) => err.code,
   )
+/** A request posted to list, as it is: the host's status and code. */
+const post = async (at: string, path: string, request: { bytes: Uint8Array }, query = '') => {
+  const res = await fetch(`${at}${path}${query}`, { method: 'POST', body: new Blob([new Uint8Array(request.bytes)]) })
+  return res.ok ? res : ((await res.json()) as { error: string }).error
+}
 const idOf = (r: KnockRow) => (r.kind === 'knock' ? r.knock.fields.knock : r.id)
 const noteOf = async (e: Entry, id: string, key: Pick<AccessKey, 'private'>) =>
   (await openNote(key as { private: { encryption: Uint8Array } }, (e.fields.body!.keys as Array<{ id: string; note: string }>).find((k) => k.id === id)!.note)).knockKeys
@@ -107,14 +112,57 @@ test('a list or remove request counts only from a key the profile entry lists wi
   assert.equal(await listed(h.url, as(WRITES, writes)), 'unlisted', 'a key without read-conversations')
   assert.equal(await listed(h.url, as(ENDED, ended)), 'unlisted', 'an ended key')
   assert.equal(await listed(h.url, { folder: FOLDER, id: PHONE, key: phone }), 'elsewhere', 'a folder the host does not hold')
-  const forged = signText({ v: 1, folder: OTHER_FOLDER, key: STUDENT, time: now, request: 'list' }, (bytes) => sign(writes, bytes))
-  assert.equal(await listKnocks(h.url, forged).then(() => 'ok', (err: HostError) => err.code), 'signature')
+  const forged = signText({ v: 1, folder: OTHER_FOLDER, key: STUDENT, time: now, request: 'list', after: 0 }, (bytes) => sign(writes, bytes))
+  assert.equal(await post(h.url, '/v1/knocks/list', forged), 'signature')
+  // The cursor is part of what is signed: a list request gives one, a whole number from 0.
+  const signedBy = (fields: { [key: string]: Json }) => signText({ v: 1, folder: OTHER_FOLDER, key: STUDENT, time: now, request: 'list', ...fields }, (bytes) => sign(student, bytes))
+  const { after: _, ...noCursor } = signedBy({}).value
+  assert.equal(await post(h.url, '/v1/knocks/list', signText(noCursor, (bytes) => sign(student, bytes))), 'shape', 'no cursor')
+  assert.equal(await post(h.url, '/v1/knocks/list', signedBy({ after: -1 })), 'shape', 'a cursor below 0')
+  assert.equal(await post(h.url, '/v1/knocks/list', signedBy({ v: 2, more: 1 })), 'version', 'the version is read first')
   // A remove request is no list request, nor the other way.
   const remove = removeRequest(asStudent, base58.encode(new Uint8Array(32)), now)
-  assert.equal(await listKnocks(h.url, remove).then(() => 'ok', (err: HostError) => err.code), 'shape')
+  assert.equal(await post(h.url, '/v1/knocks/list', remove), 'shape')
   assert.equal((await removeKnock(h.url, listRequest(asStudent, now))).error, 'shape')
   assert.equal((await removeKnock(h.url, removeRequest(asStudent, base58.encode(new Uint8Array(32)), now - 11 * MINUTE))).error, 'time')
   assert.equal((await removeKnock(h.url, removeRequest(as(ENDED, ended), base58.encode(new Uint8Array(32)), now))).error, 'unlisted')
+})
+
+test('the page a list request reads is the one its signed cursor asks for: a cursor in the URL changes nothing', async (t) => {
+  const h = await host(t)
+  const sp = await put(other, { hosts: [h.url], knock: (await listKnock(other.secret, 1)) as Body, keys: keys([student, STUDENT, ALL]) }, h.url)
+  const [K1, K2] = [newKey(), newKey()]
+  for (const K of [K1, K2]) assert.equal(await leave(h.url, await knock(K, h.url, sp)), 'ok')
+  const first = await listed(h.url, asStudent)
+  assert.ok(typeof first !== 'string' && first.rows.length === 2)
+  /** The bytes of the page a list request reads, sent with a query in the URL. */
+  const page = async (request: { bytes: Uint8Array }, query: string) => {
+    const res = await post(h.url, '/v1/knocks/list', request, query)
+    assert.ok(typeof res !== 'string', query)
+    return (await res.arrayBuffer()).byteLength
+  }
+  const whole = await page(listRequest(asStudent, Date.now(), 0), '')
+  const second = listRequest(asStudent, Date.now(), 1)
+  assert.ok((await page(second, '')) < whole, 'after the first knock: the second alone')
+  for (const query of ['?after=0', '?after=2']) assert.equal(await page(second, query), await page(second, ''), `whatever the URL says: ${query}`)
+})
+
+test("a folder that leaves a host takes its knocks with it, and lists and removes nothing there; one that comes back finds none; an id removed before stays closed", async (t) => {
+  const h = await host(t)
+  const [K1, K2] = [newKey(), newKey()]
+  const knockKey = (await listKnock(other.secret, 1)) as Body
+  const sp = await put(other, { hosts: [h.url], knock: knockKey, keys: keys([student, STUDENT, ALL]) }, h.url)
+  assert.equal(await leave(h.url, await knock(K1, h.url, sp)), 'ok')
+  assert.equal(await leave(h.url, await knock(K2, h.url, sp)), 'ok')
+  assert.equal((await removeKnock(h.url, removeRequest(asStudent, await knockIdOf(K2, OTHER_FOLDER), Date.now()))).ok, true)
+  await put(other, { hosts: [HOST_B], knock: knockKey, keys: keys([student, STUDENT, ALL]) }, h.url)
+  assert.equal(await listed(h.url, asStudent), 'elsewhere', 'its profile entry here names another host')
+  assert.equal((await removeKnock(h.url, removeRequest(asStudent, await knockIdOf(K1, OTHER_FOLDER), Date.now()))).error, 'elsewhere')
+  const back = await put(other, { hosts: [h.url], knock: knockKey, keys: keys([student, STUDENT, ALL]) }, h.url)
+  const empty = await listed(h.url, asStudent)
+  assert.ok(typeof empty !== 'string' && empty.rows.length === 0, 'its knocks went when it left')
+  assert.equal(await leave(h.url, await knock(K1, h.url, back)), 'ok', 'dropped, not closed')
+  assert.equal(await leave(h.url, await knock(K2, h.url, back)), 'closed', 'removed before it left')
 })
 
 test("a delete at profile drops the folder's knocks; a start after it drops none; an id removed before stays closed", async (t) => {
