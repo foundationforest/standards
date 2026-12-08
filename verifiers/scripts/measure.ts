@@ -18,8 +18,9 @@ if (noBuffer) {
   const buffer = globalThis.Buffer
   Object.defineProperty(globalThis, 'Buffer', { configurable: true, get: () => (/\(node:|at node:|\/node_modules\//.test(new Error().stack?.split('\n')[2] ?? '') ? buffer : undefined) })
 }
-const { profileId, verifierNumber } = await import('@foundationforest/keys')
-const { checkFactsProof, checkSignature, checkVerificationProof, factsNumber, factsProof, newFact, signPerson, verificationProof, verifierKey } = await import('../src/index.ts')
+const { mainKey, verifierNumber } = await import('@foundationforest/keys')
+const { base58 } = await import('@scure/base')
+const { checkFactsProof, checkSignature, checkVerificationProof, checkVerificationProofFor, factsNumber, factsProof, newFact, signPerson, verificationProof, verificationProofFor, verifierKey } = await import('../src/index.ts')
 
 const here = dirname(fileURLToPath(import.meta.url))
 const setup = (name: string) => ({ wasm: join(here, `../proof/${name}/setup/${name}.wasm`), zkey: join(here, `../proof/${name}/setup/${name}.zkey`) })
@@ -30,11 +31,12 @@ const verifier = verifierKey(new Uint8Array(32).fill(1))
 const factList = Array.from({ length: 256 }, (_, i) => newFact(`fact ${i}`, `value ${i}`))
 const show = factList.slice(0, 8).map(({ name, value }) => ({ name, value }))
 const number = await verifierNumber(seed, name)
-const shown = { profileId: await profileId(seed, label), label }
+const shown = { folder: base58.encode((await mainKey(seed, label)).publicKey), label }
 const time = Date.now()
 
 const prove = {
   verification: () => verificationProof({ seed, signature, label, artifacts: setup('verification') }),
+  verificationFor: () => verificationProofFor({ seed, signature, label, time, to: 'reader', artifacts: setup('verification') }),
   facts: () => factsProof({ seed, signature, label, show, time, to: 'reader', artifacts: setup('facts') }),
 }
 
@@ -65,6 +67,8 @@ await median('signing for a person, 256 facts beside it', () => signPerson(verif
 await median('checking that signature', () => checkSignature(signature))
 const v = await median('the verification proof, making it', prove.verification)
 await median('the verification proof, checking it', () => checkVerificationProof({ ...v, ...shown }))
+const r = await median('one made for a reader, making it', prove.verificationFor)
+await median('one made for a reader, checking it', () => checkVerificationProofFor({ body: r, ...shown, to: 'reader', oldest: time }))
 const f = await median('the facts proof, 8 facts shown, making it', prove.facts)
 await median('the facts proof, checking it', () => checkFactsProof({ body: f, ...shown, to: 'reader', oldest: time }))
 
@@ -76,7 +80,7 @@ if (!noBuffer) {
     const mb = (file: string) => (record.files[file].bytes / 1e6).toFixed(1)
     console.log(`${proof}: ${record.circuit.constraints} constraints, proving key ${mb(`${proof}.zkey`)} MB, witness generator ${mb(`${proof}.wasm`)} MB, proving once in a new process: peak memory ${peak} MB`)
   }
-  console.log(`a verification proof's entry body is ${JSON.stringify(v.body).length} bytes of text, a facts proof's message body ${JSON.stringify(f).length}\n`)
+  console.log(`a verification proof's entry body is ${JSON.stringify(v.body).length} bytes of text, one made for a reader ${JSON.stringify(r).length} as a message body, a facts proof's message body ${JSON.stringify(f).length}\n`)
   execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--no-buffer'], { stdio: 'inherit' })
 }
 await (globalThis as { curve_bn128?: { terminate(): Promise<void> } }).curve_bn128?.terminate()

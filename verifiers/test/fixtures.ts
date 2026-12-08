@@ -51,19 +51,22 @@ export const PROFILE_NUMBER = profileIdNumber(PROFILE_ID)
 export const T0 = Date.UTC(2026, 11, 7, 12, 0, 0)
 const HOST = 'https://host-a.example'
 
-/** A profile's folder: its profile entry, stating its label and a profile id, its own unless given; its writer for other entries. */
-export async function folderOf(seed: Uint8Array, label: string, stated?: string) {
+/**
+ * A profile's folder: its profile entry, stating its label and no profile id, the proofs carrying
+ * theirs; and its writer for other entries. The label is its own unless given.
+ */
+export async function folderOf(seed: Uint8Array, label: string, stated = label) {
   const main = await mainKey(seed, label)
   const folder = folderIdOf(main.publicKey)
   const id = '000102030405060708090a0b0c0d0e0f'
   const key = await accessKey(main.secret, id)
-  const profile = profileEntry(main, { hosts: [HOST], label, profileId: stated ?? (await profileId(seed, label)), keys: [listKey(key, id, ['write']) as unknown as Body] }, T0)
+  const profile = profileEntry(main, { hosts: [HOST], label: stated, keys: [listKey(key, id, ['write']) as unknown as Body] }, T0)
   const writer = { folder, id, key }
-  /** The folder as a reader sees it, holding these entries too, and the profile id and label its profile entry states. */
+  /** The folder as a reader sees it, holding these entries too: its folder id, and the label its profile entry states. */
   const read = async (...more: Entry[]) => {
     const view = viewFolder(folder, [profile, ...more], T0)
     const body = view.profile!.fields.body!
-    return { view, shown: { profileId: body.profileId as string, label: body.label as string } }
+    return { view, shown: { folder, label: body.label as string } }
   }
   return { main, folder, writer, read }
 }

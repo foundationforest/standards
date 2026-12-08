@@ -2,7 +2,7 @@
   "name": "@foundationforest/verifiers",
   "version": "0.0.0",
   "private": true,
-  "description": "What any verifier follows: its key on Baby Jubjub, the signature it makes for a person's number at it without learning who they are, a list of facts under that signature, and the two proofs a person's device makes from it: the verification proof, kept in a profile's folder, and the facts proof, made for one reader. Each proof's circuit, setup and check.",
+  "description": "What any verifier follows: its key on Baby Jubjub, the signature it makes for a person's number at it without learning who they are, a list of facts under that signature, and the two proofs a person's device makes from it, each naming the profile's folder: the verification proof, kept in that folder or made for one reader, and the facts proof, made for one reader. Each proof's circuit, setup and check.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {

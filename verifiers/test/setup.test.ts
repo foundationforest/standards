@@ -15,8 +15,8 @@ test('the proof check keys in the library are the committed ones', () => {
   const facts = JSON.parse(read('../proof/facts/setup/verification-key.json'))
   assert.deepEqual(VERIFICATION_PROOF_KEY, verification)
   assert.deepEqual(FACTS_PROOF_KEY, facts)
-  assert.equal(verification.nPublic, 5, 'the profile id, the label hash, the key x and y, the name hash')
-  assert.equal(facts.nPublic, 23, 'the five, made for, eight slots of name and value, the match number')
+  assert.equal(verification.nPublic, 6, 'the profile id, the label hash, the key x and y, the name hash, made for')
+  assert.equal(facts.nPublic, 23, "the verification proof's six, eight slots of name and value, the match number")
 })
 
 test('no name exported here is one keys/ or hosts/ exports', () => {

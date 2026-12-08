@@ -7,40 +7,40 @@ include "binary-merkle-root.circom";
 
 // The facts proof (../../README.md, The facts proof): "a verifier with this key signed, under this
 // name, for the number my proof secret gives at that name; these facts are in what it signed; this
-// proof number is the one my proof secret gives for this label; and I made this for this reader at
-// this time."
+// profile id is the one my proof secret gives for this label; and I made this, from this folder,
+// for this reader at this time."
 //
 // The verification proof's statement, step for step as verification.circom has it, and on top of it
 // the facts shown. The signed facts are the root of a tree of depth DEPTH over the facts list: a
 // fact's leaf is Poseidon(name, value, salt), the name and the value each a text's hash as a number,
 // and blank leaves are 0. Each slot shows one fact, publicly by its name and value, and proves
 // privately, by its salt and its path, that its leaf is in that tree. A slot whose name is 0 is
-// blank: no text's hash is 0.
+// blank: nobody can find a text whose hash is 0.
 //
 // The match number is Poseidon(secret, labelHash, facts, madeFor): the same for every proof made
 // from one signature, on one profile, for one made for, and different for any other. The secret is
 // in it so that only the person can work it out: the verifier knows every facts number it signed,
 // and could otherwise match a proof to its signature. The label's hash is in it so that two
-// profiles never share one. Poseidon of four is never Poseidon of two or three, so it is never a
-// proof number, a number at a verifier, or what a verifier signs. It also ties madeFor into the
-// proof: the match number, public, is a hash of it.
+// profiles never share one. Nobody can find a Poseidon of four that is a Poseidon of two or three,
+// so it never passes for a profile id, a number at a verifier, or what a verifier signs. It also
+// ties madeFor into the proof: the match number, public, is a hash of it.
 //
 // Poseidon, comparators and circomlib's EdDSA check are circomlib's; the path is zk-kit's
 // binary-merkle-root 2.0.0, its length fixed at DEPTH.
 //
 // The public numbers, in this order: proofNumber, labelHash, keyX, keyY, nameHash, madeFor, shown,
-// match: the verification proof's five first, as it has them.
+// match: the verification proof's six first, as it has them.
 template Facts(K, DEPTH) {
     // Public.
-    signal input proofNumber;           // Poseidon(secret, labelHash): the profile
+    signal input proofNumber;           // Poseidon(secret, labelHash): the profile id, as a number
     signal input labelHash;             // the hash of forest/profile/<label>
     signal input keyX, keyY;            // the verifier key, a point on Baby Jubjub
     signal input nameHash;              // the hash of forest/verifier/<name>
-    signal input madeFor;               // whom it was made for, and when
+    signal input madeFor;               // the folder it is from, the reader it is for, and when
     signal input shown[K][2];           // each slot's fact: its name and its value; 0 and 0 if blank
     signal input match;                 // Poseidon(secret, labelHash, facts, madeFor)
     // Private.
-    signal input secret;                // the proof secret, 31 bytes
+    signal input secret;                // the proof secret
     signal input facts;                 // the signed facts: the root of the list's tree
     signal input R8x, R8y, S;           // the verifier's signature
     signal input salts[K];              // each shown fact's salt
@@ -61,7 +61,7 @@ template Facts(K, DEPTH) {
     check.R8y <== R8y;
     check.M <== signed;
 
-    // The profile: its proof number, from the same secret.
+    // The profile: its profile id, from the same secret.
     signal profile <== Poseidon(2)([secret, labelHash]);
     proofNumber === profile;
 

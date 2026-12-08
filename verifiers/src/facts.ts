@@ -1,21 +1,20 @@
 // The facts proof (../README.md, The facts proof): "a verifier with this key signed, under this
 // name, for the number my proof secret gives at that name; these facts are in what it signed; this
-// profile id is the one my proof secret gives for this label; and I made this for this reader at
-// this time." Groth16 on BN254; the circuit is proof/facts/facts.circom, Facts(8, 8).
+// profile id is the one my proof secret gives for this label; and I made this, from this folder, for
+// this reader at this time." Groth16 on BN254; the circuit is proof/facts/facts.circom, Facts(8, 8).
 //
 // It is kept in no folder. The main way it travels is a message whose body is
-//   { factsProof: { key, name, version, time, to, shown: [{ name, value }], match, proof } }
-// No folder or profile is in it: the reader takes the profile id and label from the sender's
-// folder's profile entry.
+//   { factsProof: { key, name, profileId, version, time, to, shown: [{ name, value }], match, proof } }
+// No folder or label is in it: the reader takes the folder from the message, and the label from that
+// folder's profile entry, as for a verification proof made for one reader.
 
-import { TEXT, profileId, profileIdNumber } from '@foundationforest/keys'
+import { profileId, profileIdNumber } from '@foundationforest/keys'
 import { poseidon4 } from 'poseidon-lite/poseidon4'
 import { FACTS_PROOF_KEY } from './facts-key.ts'
-import { pointOf } from './key.ts'
 import { DEPTH, FACTS_SHOWN, type ShownFact, decimal, isObject, isText, textNumber } from './list.ts'
-import { type Artifacts, holds, isProof, prove } from './proof.ts'
-import { type Read, type VerifierSignature, hashNumber } from './signature.ts'
-import { type UnknownVersion, secretNumber, signatureFor, verificationInput } from './verification.ts'
+import { type Artifacts, holds, prove } from './proof.ts'
+import { type Read, type VerifierSignature } from './signature.ts'
+import { type UnknownVersion, folderFor, madeForOf, readMadeFor, secretNumber, signatureFor, verificationInput } from './verification.ts'
 
 /**
  * The name of the circuit and the setup this library proves and checks with: the setup recorded in
@@ -30,6 +29,8 @@ export type FactsProofBody = {
     key: string
     /** The verifier's name, as it signed under it. */
     name: string
+    /** The profile id it is from, in base58. */
+    profileId: string
     /** The name of the circuit and setup it was made with. */
     version: string
     /** When it was made, in whole milliseconds since 1970: the maker's word. */
@@ -46,29 +47,16 @@ export type FactsProofBody = {
 }
 
 /**
- * Whom a proof is made for, and when, as one number: keys/'s textHash of the canonical JSON of
- * `{ time, to }`, read as a number. The time is in whole milliseconds since 1970, the maker's own;
- * `to` is any text the reader knows as itself; the main way is the reader's folder id.
- */
-export function madeForOf(time: number, to: string): bigint {
-  if (!Number.isSafeInteger(time) || time < 0) throw new RangeError('a time is whole milliseconds, 0 to 2^53 - 1')
-  if (!isText(to)) throw new Error('to is text')
-  // RFC 8785 for this one shape: its two keys in order, the time's digits, and `to` as
-  // JSON.stringify writes a well-formed text, which is RFC 8785's own way.
-  return hashNumber(JSON.stringify({ time, to }))
-}
-
-/**
  * What the facts proof's circuit takes, and the public numbers it gives, in the circuit's order:
- * the verification proof's five, made for, each slot's name and value, the match number. Refuses
- * a signature with no facts list, more than FACTS_SHOWN facts, and a fact the list does not hold.
- * Nothing else is checked: `factsProof` checks first; this is exported for tests that drive the
- * circuit themselves.
+ * the verification proof's six, made for last among them, each slot's name and value, the match
+ * number. Refuses a signature with no facts list, more than FACTS_SHOWN facts, and a fact the list
+ * does not hold. Nothing else is checked: `factsProof` checks first; this is exported for tests that
+ * drive the circuit themselves.
  */
 export function factsInput(
   secret: bigint,
   read: Read,
-  input: { label: string; number: bigint; show: ShownFact[]; time: number; to: string },
+  input: { label: string; number: bigint; show: ShownFact[]; madeFor: bigint },
 ): { input: Record<string, unknown>; publicNumbers: bigint[] } {
   const { show } = input
   const list = read.json.factList
@@ -89,21 +77,21 @@ export function factsInput(
   const blank = { shown: [0n, 0n], salt: 0n, at: 0, siblings: Array<bigint>(DEPTH).fill(0n) }
   const all = [...slots, ...Array(FACTS_SHOWN - slots.length).fill(blank)] as typeof slots
 
-  const { input: five, publicNumbers } = verificationInput(secret, read, input.label, input.number)
-  const madeFor = madeForOf(input.time, input.to)
-  const match = poseidon4([secret, five.labelHash!, read.facts, madeFor])
+  const { input: six, publicNumbers } = verificationInput(secret, read, input.label, input.number, input.madeFor)
+  const match = poseidon4([secret, six.labelHash!, read.facts, input.madeFor])
   const shown = all.map((s) => s.shown)
   return {
-    input: { ...five, madeFor, shown, match, salts: all.map((s) => s.salt), pathIndices: all.map((s) => s.at), pathSiblings: all.map((s) => s.siblings) },
-    publicNumbers: [...publicNumbers, madeFor, ...shown.flat(), match],
+    input: { ...six, shown, match, salts: all.map((s) => s.salt), pathIndices: all.map((s) => s.at), pathSiblings: all.map((s) => s.siblings) },
+    publicNumbers: [...publicNumbers, ...shown.flat(), match],
   }
 }
 
 /**
  * Make a facts proof, on the device: up to FACTS_SHOWN facts from one signature's list, from one
- * profile, made for one reader at one time. Refuses a signature for another proof secret or name,
- * one its key did not sign, one with no facts list, and a fact the list does not hold, before
- * proving anything.
+ * profile's own folder, the one the seed gives for the label, made for one reader at one time.
+ * Refuses a signature for another proof secret or name, one its key did not sign, one with no facts
+ * list, a fact the list does not hold, and a time or reader in any other spelling, before proving
+ * anything.
  */
 export async function factsProof(input: {
   seed: Uint8Array
@@ -115,13 +103,15 @@ export async function factsProof(input: {
   artifacts: Artifacts
 }): Promise<FactsProofBody> {
   const read = await signatureFor(input.seed, input.signature)
-  const number = profileIdNumber(await profileId(input.seed, input.label))
-  const { input: signals, publicNumbers } = factsInput(await secretNumber(input.seed), read, { ...input, number })
+  const id = await profileId(input.seed, input.label)
+  const madeFor = madeForOf(await folderFor(input.seed, input.label), { time: input.time, to: input.to })
+  const { input: signals, publicNumbers } = factsInput(await secretNumber(input.seed), read, { label: input.label, number: profileIdNumber(id), show: input.show, madeFor })
   const proof = await prove(signals, publicNumbers, input.artifacts)
   return {
     factsProof: {
       key: read.json.key,
       name: read.json.name,
+      profileId: id,
       version: FACTS_VERSION,
       time: input.time,
       to: input.to,
@@ -133,50 +123,40 @@ export async function factsProof(input: {
 }
 
 /**
- * Does this facts proof hold, for the profile with this profile id and label, for this reader,
- * made no earlier than `oldest`: did its key sign the facts it shows, under its name, for the number
- * the same proof secret gives at that name? The profile id and label are what the sender's folder's
- * profile entry states; `to` is any text the reader knows as itself; the main way is the reader's
- * folder id. Gives the proof when it holds, and the reader then decides whether it trusts
- * its key; `{ unknownVersion }` for a version this library does not know; null for anything else.
+ * Does this facts proof hold from this folder, for this label, for this reader, made no earlier than
+ * `oldest`: did its key sign the facts it shows, under its name, for the number the same proof
+ * secret gives at that name? The folder is the one it came from, the main way the sender's in the
+ * message that carried it; the label is what that folder's profile entry states; `to` is any text the
+ * reader knows as itself, the main way the reader's folder id. Gives the proof when it holds, and the
+ * reader then decides whether it trusts its key; `{ unknownVersion }` for a version this library does
+ * not know; null for anything else.
  */
 export async function checkFactsProof(input: {
   body: unknown
-  profileId: string
+  folder: string
   label: string
   to: string
   oldest: number
 }): Promise<FactsProofBody['factsProof'] | UnknownVersion | null> {
   try {
-    const { body, label, to, oldest } = input
-    const proof = isObject(body) ? body.factsProof : undefined
+    const proof = isObject(input.body) ? input.body.factsProof : undefined
     if (!isObject(proof) || typeof proof.version !== 'string') return null
     if (proof.version !== FACTS_VERSION) return { unknownVersion: proof.version }
-    const read = readFactsProof(proof)
-    if (read.to !== to || !Number.isSafeInteger(oldest) || read.time < oldest || !isText(label)) return null
-    const number = profileIdNumber(input.profileId)
-    const point = pointOf(read.key)
-    const shown = read.shown.flatMap(({ name, value }) => [textNumber(name, "a fact's name"), textNumber(value, "a fact's value")])
-    const blanks = Array<bigint>(2 * (FACTS_SHOWN - read.shown.length)).fill(0n)
-    const publicNumbers = [number, hashNumber(TEXT.profile(label)), point[0], point[1], hashNumber(TEXT.verifier(read.name)), madeForOf(read.time, to), ...shown, ...blanks, BigInt(read.match)]
-    return (await holds(FACTS_PROOF_KEY, publicNumbers, read.proof)) ? read : null
+    const read = readMadeFor(proof, input)
+    const { shown, match } = proof
+    if (!Array.isArray(shown) || shown.length > FACTS_SHOWN) throw new Error(`shown is a list of up to ${FACTS_SHOWN} facts`)
+    // A shown fact's own fields, name and value; any other field is skipped, as everywhere else.
+    const facts = shown.map((fact: unknown) => {
+      if (!isObject(fact) || !isText(fact.name) || !isText(fact.value)) throw new Error('a shown fact is { name, value }, each text')
+      return { name: fact.name, value: fact.value }
+    })
+    const numbers = facts.flatMap(({ name, value }) => [textNumber(name, "a fact's name"), textNumber(value, "a fact's value")])
+    const blanks = Array<bigint>(2 * (FACTS_SHOWN - facts.length)).fill(0n)
+    const publicNumbers = [...read.numbers, read.madeFor, ...numbers, ...blanks, decimal(match, 'match')]
+    if (!(await holds(FACTS_PROOF_KEY, publicNumbers, read.fields.proof))) return null
+    const { key, name, profileId, version, time, to } = read.fields
+    return { key, name, profileId, version, time, to, shown: facts, match: match as string, proof: read.fields.proof }
   } catch {
     return null
   }
-}
-
-/** A facts proof's fields, each in its one spelling; any other field is skipped. Throws otherwise. */
-function readFactsProof(value: { [key: string]: unknown }): FactsProofBody['factsProof'] {
-  const { key, name, version, time, to, shown, match, proof } = value
-  pointOf(key)
-  if (!isText(name) || !isText(to) || typeof version !== 'string') throw new Error('name, version and to are text')
-  madeForOf(time as number, to) // refuses a time that is not whole milliseconds, 0 to 2^53 - 1
-  if (!Array.isArray(shown) || shown.length > FACTS_SHOWN) throw new Error(`shown is a list of up to ${FACTS_SHOWN} facts`)
-  const facts = shown.map((fact: unknown) => {
-    if (!isObject(fact) || Object.keys(fact).sort().join() !== 'name,value' || !isText(fact.name) || !isText(fact.value)) throw new Error('a shown fact is { name, value }, each text')
-    return { name: fact.name, value: fact.value }
-  })
-  decimal(match, 'match')
-  if (!isProof(proof)) throw new Error('proof is its 256 bytes in base64url')
-  return { key: key as string, name, version, time: time as number, to, shown: facts, match: match as string, proof: proof as string }
 }

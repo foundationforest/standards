@@ -1,10 +1,10 @@
 {
   "note": "Made by one party, by proof/setup.sh. Whoever ran it could make a false proof. A public setup ceremony is planned.",
   "parties": 1,
-  "made": "2026-12-07",
+  "made": "2026-12-08",
   "circuit": {
     "file": "verification.circom",
-    "constraints": 4948
+    "constraints": 4949
   },
   "circom": {
     "version": "2.2.3",
@@ -22,24 +22,24 @@
   },
   "phase2": {
     "contributions": 1,
-    "contributionHash": "96edf6fb8672dfa531a052579a65b359d9dfd8d145cac4e5761779ff05ebf767acae61951309a9bae826455022980f555a27f55543760324212ba52908f01d9e"
+    "contributionHash": "381c62077d6f7bd2ef601a3524b3ed832ac72723cc269fb38b39d037f42590237314ff1ba1b7e9004ccdb6a04277226632644930a066e5f1072742affd7a346d"
   },
   "r1cs": {
-    "bytes": 1500996,
-    "sha256": "b11e953cf14c40f2654d47cabdb61d2315dca1148e18003498845dce289d0154"
+    "bytes": 1501132,
+    "sha256": "8daa48ebeeda112e56d1d134cb9084f28e2117400778c8be963c5171f74fe55e"
   },
   "files": {
     "verification.zkey": {
-      "bytes": 3136831,
-      "sha256": "20d4e548d8a67d41bd1348a3a0facaf853345bdc94953444e6502c0d831976f6"
+      "bytes": 3137603,
+      "sha256": "1d20884917f4c6f713b27fb462ad8dd45dbf2b97ea437e6d43d7453bfa9972fc"
     },
     "verification.wasm": {
-      "bytes": 3028649,
-      "sha256": "330021209bd05bfcb41e59c41dfbfd7ffdbf575d1b53824f87a17697b00a8f42"
+      "bytes": 3028696,
+      "sha256": "2a617ad410aeda46594788d22938b3e078cb0f74472bf3e59933faf993ed2bd3"
     },
     "verification-key.json": {
-      "bytes": 3661,
-      "sha256": "68317ce73b2210501d99f7287bac0595a62d19f29aee88898b14170d1b7a2727"
+      "bytes": 3843,
+      "sha256": "3a14f12b7ee8cbc45718623bc59b4e63f0e428b60c0a0e400be974b2fcbcb2fc"
     }
   }
 }

@@ -1,6 +1,6 @@
 // The facts proof, end to end: two facts from the facts list beside keys/'s test person's
-// signature, shown from their profile tutoring/tutor to one reader at one time, checked with the
-// profile id the sender's folder states; and every way a proof must fail.
+// signature, shown from their profile tutoring/tutor's folder to one reader at one time, checked with
+// that folder's id and the label its profile entry states; and every way a proof must fail.
 
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
@@ -18,36 +18,52 @@ after(stopCurve)
 const READER = 'the reader, as it knows itself'
 const SHOW = [LIST[0]!, LIST[1]!].map(({ name, value }) => ({ name, value }))
 const made = await factsProof({ seed: SEED, signature: SIGNATURE, label: LABEL, show: SHOW, time: T0, to: READER, artifacts: FACTS })
-const { shown } = await (await folderOf(SEED, LABEL)).read()
-const good = { body: made, profileId: shown.profileId, label: shown.label, to: READER, oldest: T0 - 600_000 }
+const tutor = await folderOf(SEED, LABEL)
+const { shown } = await tutor.read()
+const good = { body: made, folder: shown.folder, label: shown.label, to: READER, oldest: T0 - 600_000 }
+const theirs = await folderOf(THEIR_SEED, LABEL)
 const inner = made.factsProof
 const withProof = (changed: Partial<FactsProofBody['factsProof']>): FactsProofBody => ({ factsProof: { ...inner, ...changed } })
 
 /** The circuit's input, straight through snarkjs, past every check the library makes first. */
+const MADE_FOR = madeForOf(tutor.folder, { time: T0, to: READER })
 const inputOf = async (show = SHOW, seed = SEED, signature = SIGNATURE) =>
-  factsInput(await secretNumber(seed), readFields(signature, true), { label: LABEL, number: PROFILE_NUMBER, show, time: T0, to: READER }).input as Record<string, unknown> & { shown: bigint[][]; match: bigint }
+  factsInput(await secretNumber(seed), readFields(signature, true), { label: LABEL, number: PROFILE_NUMBER, show, madeFor: MADE_FOR }).input as Record<string, unknown> & { shown: bigint[][]; match: bigint }
 const prove = (input: Record<string, unknown>) => groth16.fullProve(input, FACTS.wasm, FACTS.zkey)
 
 test('a facts proof shows the facts asked for, for the reader and the time it was made for, and holds', async () => {
   assert.deepEqual(Object.keys(made), ['factsProof'])
-  assert.deepEqual(Object.keys(inner).sort(), ['key', 'match', 'name', 'proof', 'shown', 'time', 'to', 'version'])
+  assert.deepEqual(Object.keys(inner).sort(), ['key', 'match', 'name', 'profileId', 'proof', 'shown', 'time', 'to', 'version'])
   assert.equal(inner.key, verifier.key)
+  assert.equal(inner.profileId, PROFILE_ID)
   assert.equal(inner.version, FACTS_VERSION)
   assert.deepEqual(inner.shown, SHOW)
   assert.deepEqual(await checkFactsProof(good), inner)
-  // It names no folder or profile, and nothing of the facts it does not show.
+  // It carries its profile id, but not its folder or label, nor anything of the facts it does not show.
   const text = JSON.stringify(made)
-  for (const hidden of [PROFILE_ID, String(PROFILE_NUMBER), LABEL, LIST[2]!.value, ...LIST.map((f) => f.salt)]) assert.ok(!text.includes(hidden), hidden)
+  for (const hidden of [tutor.folder, String(PROFILE_NUMBER), LABEL, LIST[2]!.value, ...LIST.map((f) => f.salt)]) assert.ok(!text.includes(hidden), hidden)
 })
 
 test('the match number is the same for one signature, one profile and one made for, and differs for any other', async () => {
   const again = await factsProof({ seed: SEED, signature: SIGNATURE, label: LABEL, show: [SHOW[1]!], time: T0, to: READER, artifacts: FACTS })
   assert.equal(again.factsProof.match, inner.match, 'other facts, the same match number')
   assert.notEqual(again.factsProof.proof, inner.proof)
-  const other = async (label: string, time: number, to: string) => (await factsInput(await secretNumber(SEED), readFields(SIGNATURE, true), { label, number: PROFILE_NUMBER, show: SHOW, time, to })).input.match
+  const other = async (label: string, time: number, to: string, folder = tutor.folder) =>
+    (await factsInput(await secretNumber(SEED), readFields(SIGNATURE, true), { label, number: PROFILE_NUMBER, show: SHOW, madeFor: madeForOf(folder, { time, to }) })).input.match
+  assert.equal(await other(LABEL, T0, READER), BigInt(inner.match))
   assert.notEqual(await other(OTHER_LABEL, T0, READER), BigInt(inner.match), 'another profile')
   assert.notEqual(await other(LABEL, T0 + 1, READER), BigInt(inner.match), 'another time')
   assert.notEqual(await other(LABEL, T0, 'someone else'), BigInt(inner.match), 'another reader')
+  assert.notEqual(await other(LABEL, T0, READER, theirs.folder), BigInt(inner.match), 'another folder')
+})
+
+test('replayed from another folder, it fails', async () => {
+  // Shown to this reader from my folder, then sent again from a copycat folder under the same label.
+  const { shown: copied } = await theirs.read()
+  assert.equal(copied.label, LABEL)
+  assert.equal(await checkFactsProof({ ...good, folder: copied.folder }), null, 'from a copycat folder')
+  assert.equal(await checkFactsProof({ ...good, folder: (await folderOf(SEED, OTHER_LABEL, LABEL)).folder }), null, 'from my other profile')
+  assert.equal(await checkFactsProof({ ...good, folder: `1${tutor.folder}` }), null, 'a folder id in another spelling')
 })
 
 test('it fails for another reader, another time, a time older than the reader accepts, or a changed match number', async () => {
@@ -74,11 +90,13 @@ test('it fails for a fact the list does not hold, or a changed fact', async () =
 
 test('it fails for another profile, or another proof secret', async () => {
   assert.equal(await checkFactsProof({ ...good, label: OTHER_LABEL }), null, 'another label')
-  assert.equal(await checkFactsProof({ ...good, profileId: await profileId(SEED, OTHER_LABEL) }), null, 'another profile id')
+  assert.equal(await checkFactsProof({ ...good, body: withProof({ profileId: await profileId(SEED, OTHER_LABEL) }) }), null, 'another profile id')
   await assert.rejects(factsProof({ seed: THEIR_SEED, signature: SIGNATURE, label: LABEL, show: SHOW, time: T0, to: READER, artifacts: FACTS }), /not for this proof secret/)
   await assert.rejects(prove(await inputOf(SHOW, THEIR_SEED, SIGNATURE)), NO_WITNESS)
-  const theirs = await factsProof({ seed: THEIR_SEED, signature: THEIR_SIGNATURE, label: LABEL, show: SHOW, time: T0, to: READER, artifacts: FACTS })
-  assert.equal(await checkFactsProof({ ...good, body: theirs }), null, "someone else's proof, from my folder")
+  const their = await factsProof({ seed: THEIR_SEED, signature: THEIR_SIGNATURE, label: LABEL, show: SHOW, time: T0, to: READER, artifacts: FACTS })
+  assert.deepEqual(await checkFactsProof({ ...good, folder: theirs.folder, body: their }), their.factsProof, 'theirs, from their folder')
+  assert.equal(await checkFactsProof({ ...good, body: their }), null, "someone else's proof, from my folder")
+  assert.equal(await checkFactsProof({ ...good, body: { factsProof: { ...their.factsProof, profileId: PROFILE_ID } } }), null, 'and claiming my profile id')
 })
 
 test('a version the reader does not know is its own answer, apart from a proof that does not hold', async () => {
@@ -96,13 +114,19 @@ test('the body in any other spelling is refused, and a field the reader does not
     ['a time with a fraction', withProof({ time: T0 + 0.5 })],
     ['a match number with a leading zero', withProof({ match: '0' + inner.match })],
     ['a match number as a number', withProof({ match: Number(inner.match) as unknown as string })],
-    ['a shown fact with its salt', withProof({ shown: [{ ...SHOW[0]!, salt: LIST[0]!.salt } as { name: string; value: string }, SHOW[1]!] })],
+    ['a profile id in another spelling', withProof({ profileId: `1${PROFILE_ID}` })],
+    ['no profile id', withProof({ profileId: undefined as unknown as string })],
+    ['a shown fact with no value', withProof({ shown: [{ name: SHOW[0]!.name } as { name: string; value: string }, SHOW[1]!] })],
     ['nine facts', withProof({ shown: Array(9).fill(SHOW[0]) })],
     ['a proof with padding', withProof({ proof: inner.proof + '=' })],
   ] as const) {
     assert.equal(await checkFactsProof({ ...good, body }), null, what)
   }
   assert.deepEqual(await checkFactsProof({ ...good, body: { factsProof: { ...inner, note: 'hi' }, text: 'and a message' } }), inner)
-  assert.throws(() => madeForOf(-1, READER), /whole milliseconds/)
-  assert.throws(() => madeForOf(T0, '\ud800'), /text/)
+  // Inside a shown fact too: its salt, sent by mistake, is skipped and not given back.
+  const salted = withProof({ shown: [{ ...SHOW[0]!, salt: LIST[0]!.salt } as { name: string; value: string }, SHOW[1]!] })
+  assert.deepEqual(await checkFactsProof({ ...good, body: salted }), inner)
+  assert.throws(() => madeForOf(tutor.folder, { time: -1, to: READER }), /whole milliseconds/)
+  assert.throws(() => madeForOf(tutor.folder, { time: T0, to: '\ud800' }), /text/)
+  assert.throws(() => madeForOf(`1${tutor.folder}`), /folder id/)
 })
