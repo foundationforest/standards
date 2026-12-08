@@ -1,14 +1,13 @@
 // The pinned vectors, made again by the library and checked by a second implementation: Node's own
-// SHA-256, HKDF and AES-GCM, @noble/post-quantum's SLH-DSA, ML-DSA and ML-KEM called directly,
-// Node's ECDSA, HPKE worked out by hand (keys/test/hpke.ts), and canonical JSON written here.
+// SHA-256, HKDF, AES-GCM and Ed25519, @noble/post-quantum's SLH-DSA and X-Wing called directly, HPKE
+// worked out by hand (keys/test/hpke.ts), and canonical JSON written here.
 
 import assert from 'node:assert/strict'
 import { createDecipheriv, createHash, createPublicKey, hkdfSync, verify as nodeVerify } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { ml_kem1024_p384 } from '@noble/post-quantum/hybrid.js'
-import { ml_dsa87 } from '@noble/post-quantum/ml-dsa.js'
-import { slh_dsa_sha2_256f } from '@noble/post-quantum/slh-dsa.js'
+import { ml_kem768_x25519 } from '@noble/post-quantum/hybrid.js'
+import { slh_dsa_sha2_128f } from '@noble/post-quantum/slh-dsa.js'
 import { base58, base64urlnopad as b64u, hex } from '@scure/base'
 import { knockKey } from '@foundationforest/keys'
 import { aesOpen, keySchedule } from '../../keys/test/hpke.ts'
@@ -28,7 +27,6 @@ const mainSecret = hex.decode(tutor.mainSecret)
 
 const utf8 = (text: string) => new TextEncoder().encode(text)
 const sha256 = (bytes: Uint8Array) => new Uint8Array(createHash('sha256').update(bytes).digest())
-const sha512 = (bytes: Uint8Array) => new Uint8Array(createHash('sha512').update(bytes).digest())
 const join = (...parts: Uint8Array[]) => Uint8Array.from(parts.flatMap((p) => [...p]))
 const length = (n: number) => Uint8Array.of(n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255)
 const derive = (secret: Uint8Array, text: string, n: number) => new Uint8Array(hkdfSync('sha512', secret, new Uint8Array(0), utf8(text), n))
@@ -63,63 +61,66 @@ function aesGcmOpen(key: Uint8Array, locked: Uint8Array): Uint8Array {
   return new Uint8Array(Buffer.concat([d.update(locked.subarray(12, locked.length - 16)), d.final()]))
 }
 
-// A full signature, checked in two halves: ML-DSA-87 by noble directly, ECDSA P-384 by Node.
-function fullSignatureChecks(signing: Uint8Array, bytes: Uint8Array, signature: Uint8Array): boolean {
-  const m = join(utf8('CompositeAlgorithmSignatures2025'), utf8('COMPSIG-MLDSA87-ECDSA-P384-SHA512'), Uint8Array.of(0), sha512(bytes))
-  const first = ml_dsa87.verify(signature.subarray(0, 4627), m, signing.subarray(0, 2592), { context: utf8('COMPSIG-MLDSA87-ECDSA-P384-SHA512') })
-  const key = createPublicKey({ key: Buffer.concat([hex.decode('3076301006072a8648ce3d020106052b81040022036200'), signing.subarray(2592)]), format: 'der', type: 'spki' })
-  return first && nodeVerify('sha384', m, { key, dsaEncoding: 'der' }, signature.subarray(4627))
+// An access key's signature, checked by Node's Ed25519: the 32-byte public key as SPKI.
+function signatureChecks(signing: Uint8Array, bytes: Uint8Array, signature: Uint8Array): boolean {
+  const key = createPublicKey({ key: Buffer.concat([hex.decode('302a300506032b6570032100'), signing]), format: 'der', type: 'spki' })
+  return nodeVerify(null, bytes, key, signature)
+}
+
+// keys' lock to one key: the count, one slot (X-Wing in HPKE: 1,120 bytes encapsulated, then the
+// fresh key locked, 32 bytes and a 16-byte tag), the fresh key's SHA-256, then AES-GCM.
+const SLOT = 1120 + 32 + 16
+function openOne(locked: Uint8Array, seed: Uint8Array): Uint8Array {
+  assert.deepEqual([...locked.subarray(0, 2)], [0, 1], 'locked to one key')
+  const slot = locked.subarray(2, 2 + SLOT)
+  const shared = ml_kem768_x25519.decapsulate(slot.subarray(0, 1120), seed)
+  const { key, baseNonce } = keySchedule({ kem: 0x647a, kdf: 0x0003, aead: 0x0002, hash: 'sha512' }, shared, new Uint8Array(0))
+  const fresh = aesOpen(key, baseNonce, slot.subarray(1120))
+  assert.deepEqual(locked.subarray(2 + SLOT, 2 + SLOT + 32), sha256(fresh))
+  return aesGcmOpen(fresh, locked.subarray(2 + SLOT + 32))
 }
 
 test('the library makes every vector again, byte for byte', () => {
   assert.deepEqual(made, V)
 })
 
-test('the profile entry: canonical text, signed with its lengths by the main key it names, whose fingerprint is the folder id', async () => {
+test('the profile entry: canonical text, signed with its lengths by the main key, whose public key is the folder id', async () => {
   const text = V.profileEntry.text
   const fields = JSON.parse(text)
   assert.equal(canonicalJson(fields), text)
   const mainPublic = hex.decode(tutor.mainPublicKey)
-  assert.equal(fields.main, b64u.encode(mainPublic))
-  assert.equal(base58.encode(sha256(mainPublic)), V.folder)
+  assert.equal(base58.encode(mainPublic), V.folder)
+  assert.deepEqual(Object.keys(fields).sort(), ['body', 'folder', 'path', 'time', 'v'])
   assert.equal(fields.folder, V.folder)
   const { signature } = entries.profile
   assert.equal(hex.encode(sha256(signature)), V.profileEntry.signatureSha256)
   const f = frame(text, new Uint8Array(0), signature)
   assert.equal(f.id, V.profileEntry.id)
   assert.equal(hex.encode(sha256(f.bytes)), V.profileEntry.bytesSha256)
-  assert.equal(slh_dsa_sha2_256f.verify(signature, f.signed, mainPublic), true)
+  assert.equal(slh_dsa_sha2_128f.verify(signature, f.signed, mainPublic), true)
   // Its listed keys are keys/'s; its knock key is knock key 1.
   const [p, l] = fields.body.keys
   const [phoneV, laptopV] = KEYS.accessKeys
   assert.equal(p.id, PHONE)
-  assert.equal(hex.encode(sha256(b64u.decode(p.signing))), phoneV.signingSha256)
-  assert.equal(hex.encode(b64u.decode(p.small)), phoneV.small)
+  assert.equal(hex.encode(b64u.decode(p.signing)), phoneV.signing)
   assert.equal(hex.encode(sha256(b64u.decode(p.encryption))), phoneV.encryptionSha256)
   assert.equal(l.id, LAPTOP)
-  assert.equal(hex.encode(sha256(b64u.decode(l.signing))), laptopV.signingSha256)
+  assert.equal(hex.encode(b64u.decode(l.signing)), laptopV.signing)
   assert.equal(l.encryption, undefined)
   assert.equal(hex.encode(sha256(b64u.decode(fields.body.knock.key))), KEYS.knockKeys[0].encryptionSha256)
 })
 
 test("the phone's note: HPKE to its encryption key alone, opened by hand, holds folder key 1", async () => {
   const note = b64u.decode(V.profileEntry.note)
-  assert.deepEqual([...note.subarray(0, 2)], [0, 1], 'locked to one key')
-  const slot = note.subarray(2, 2 + 1713)
   const encryptionSeed = derive(derive(mainSecret, `access/${PHONE}`, 32), 'encrypt', 32)
-  const shared = ml_kem1024_p384.decapsulate(slot.subarray(0, 1665), encryptionSeed)
-  const { key, baseNonce } = keySchedule({ kem: 0x0051, kdf: 0x0003, aead: 0x0002, hash: 'sha512' }, shared, new Uint8Array(0))
-  const fresh = aesOpen(key, baseNonce, slot.subarray(1665))
-  assert.deepEqual(note.subarray(2 + 1713, 2 + 1713 + 32), sha256(fresh))
-  const body = note.subarray(2 + 1713 + 32)
-  const holds = new TextDecoder().decode(aesOpen(fresh, body.subarray(0, 12), body.subarray(12)))
+  const holds = new TextDecoder().decode(openOne(note, encryptionSeed))
   assert.equal(holds, V.profileEntry.noteHolds)
   assert.equal(JSON.parse(holds).folderKeys[0].key, b64u.encode(hex.decode(KEYS.folderKeys[0].key)))
   const opened = await openNote(phone, V.profileEntry.note)
   assert.equal(hex.encode(opened.folderKeys.get(1)!), KEYS.folderKeys[0].key)
 })
 
-test('an access key entry and a delete: each signed with a full signature by the key it names; the listing names its file by hash', () => {
+test('an access key entry and a delete: each signed by the key it names; the listing names its file by hash', () => {
   const [phoneV] = KEYS.accessKeys
   for (const [v, e] of [[V.listing, entries.listing], [V.deleted, entries.deleted]] as const) {
     const fields = JSON.parse(v.text)
@@ -129,9 +130,9 @@ test('an access key entry and a delete: each signed with a full signature by the
     const f = frame(v.text, new Uint8Array(0), e.signature)
     assert.equal(f.id, v.id)
     assert.equal(hex.encode(sha256(f.bytes)), v.bytesSha256)
-    assert.equal(hex.encode(sha256(phone.signing)), phoneV.signingSha256)
-    assert.equal(fullSignatureChecks(phone.signing, f.signed, e.signature), true)
-    assert.equal(fullSignatureChecks(phone.signing, f.signed, entries.profile.signature.subarray(0, e.signature.length)), false)
+    assert.equal(hex.encode(phone.signing), phoneV.signing)
+    assert.equal(signatureChecks(phone.signing, f.signed, e.signature), true)
+    assert.equal(signatureChecks(phone.signing, f.signed, entries.profile.signature.subarray(0, e.signature.length)), false)
   }
   assert.equal(JSON.parse(V.deleted.text).body, undefined, 'no body: a delete')
   const [file] = JSON.parse(V.listing.text).files
@@ -151,7 +152,7 @@ test('a locked entry: its locked bytes open by hand with folder key 1; the signa
   const f = frame(V.lockedEntry.text, locked, entries.locked.signature)
   assert.equal(f.id, V.lockedEntry.id)
   assert.equal(hex.encode(sha256(f.bytes)), V.lockedEntry.bytesSha256)
-  assert.equal(fullSignatureChecks(phone.signing, f.signed, entries.locked.signature), true)
+  assert.equal(signatureChecks(phone.signing, f.signed, entries.locked.signature), true)
   assert.deepEqual((await openEntry(readEntry(f.bytes), new Map([[1, folder1]]))).body, JSON.parse(V.lockedEntry.holds).body)
 })
 
@@ -168,7 +169,7 @@ test("a conversation's address and knock id: HKDF-SHA512 of its key, with an emp
   assert.equal(base58.encode(derive(key, `knock/${FOLDER}`, 32)), V.conversation.knockId)
 })
 
-test('an item: its outside text names the address; its locked bytes open by hand with the conversation key to signed text, framed as an entry with no locked bytes, with a small signature', async () => {
+test("an item: its outside text names the address; its locked bytes open by hand with the conversation key to signed text, framed as an entry with no locked bytes, with the phone's signature", async () => {
   const v = V.conversation.message
   const key = hex.decode(V.conversation.keyHex)
   assert.deepEqual(JSON.parse(v.text), { address: V.conversation.address, v: 1 })
@@ -183,10 +184,9 @@ test('an item: its outside text names the address; its locked bytes open by hand
   const inside = JSON.parse(v.inside)
   assert.equal(canonicalJson(inside), v.inside)
   assert.deepEqual([inside.address, inside.folder, inside.key], [V.conversation.address, V.folder, PHONE])
-  // ECDSA P-384 with SHA-384 over what an entry with this text and no locked bytes signs, r then s.
-  const small = createPublicKey({ key: Buffer.concat([hex.decode('3076301006072a8648ce3d020106052b81040022036200'), phone.small]), format: 'der', type: 'spki' })
-  assert.equal(hex.encode(phone.small), KEYS.accessKeys[0].small)
-  assert.equal(nodeVerify('sha384', join(length(text.length), text, length(0)), { key: small, dsaEncoding: 'ieee-p1363' }, signature), true)
+  // Ed25519 over what an entry with this text and no locked bytes signs.
+  assert.equal(signature.length, 64)
+  assert.equal(signatureChecks(phone.signing, join(length(text.length), text, length(0)), signature), true)
   const opened = await openItem(readItem(bytes), key)
   assert.equal(opened.kind, 'message')
   assert.equal(opened.signed.text, v.inside)
@@ -200,15 +200,9 @@ test('a knock: its outside text names the folder, the knock id and the count; it
   const locked = hex.decode(v.lockedHex)
   const bytes = join(length(utf8(v.text).length), utf8(v.text), length(locked.length), locked)
   assert.equal(hex.encode(sha256(bytes)), v.bytesSha256)
-  // keys' lock to one key: the count, one slot (HPKE to knock key 1's secret), the fresh key's SHA-256, then AES-GCM.
-  assert.deepEqual([...locked.subarray(0, 2)], [0, 1])
+  // keys' lock to knock key 1, opened by hand with its secret.
   const secret = hex.decode(KEYS.knockKeys[0].secret)
-  const slot = locked.subarray(2, 2 + 1713)
-  const shared = ml_kem1024_p384.decapsulate(slot.subarray(0, 1665), secret)
-  const { key, baseNonce } = keySchedule({ kem: 0x0051, kdf: 0x0003, aead: 0x0002, hash: 'sha512' }, shared, new Uint8Array(0))
-  const fresh = aesOpen(key, baseNonce, slot.subarray(1665))
-  assert.deepEqual(locked.subarray(2 + 1713, 2 + 1713 + 32), sha256(fresh))
-  const text = new TextDecoder().decode(aesGcmOpen(fresh, locked.subarray(2 + 1713 + 32)))
+  const text = new TextDecoder().decode(openOne(locked, secret))
   assert.equal(text, v.inside)
   const inside = JSON.parse(text)
   assert.equal(canonicalJson(inside), text)

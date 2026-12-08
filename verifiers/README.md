@@ -50,6 +50,10 @@ flowchart LR
 - **In JSON**, a number is decimal text with no leading zeros, below `BN254_R`; bytes are base64url
   without padding; a time is whole milliseconds since 1970. A reader refuses any field of the
   standard's in any other spelling.
+- **A proof** is its three points whole, 256 bytes: eight 32-byte big-endian numbers in the order
+  Ethereum's and Solana's BN254 precompiles read, each G2 pair's imaginary part first. A coordinate
+  at or above BN254's base field (`BN254_P`) is refused: snarkjs would read it as the same point in
+  other bytes.
 
 ### The verifier key
 
@@ -112,23 +116,23 @@ sign any other number below `BN254_R` instead, and then no fact can be shown.
 ### The verification proof
 
 It proves, showing neither the proof secret nor the signature: *a verifier with this key signed,
-under this name, for the number my proof secret gives at that name, and this proof number is the
-one my proof secret gives for this label.*
+under this name, for the number my proof secret gives at that name, and this profile id is the one
+my proof secret gives for this label.*
 
 [`proof/verification/verification.circom`](proof/verification/verification.circom):
 
 | | Signals |
 |---|---|
 | Private | `secret`, the proof secret as a number; the signed `facts`; the signature, `R8x`, `R8y`, `S` |
-| Public, in this order | `proofNumber`; `labelHash`; `keyX`, `keyY`, the verifier key's point; `nameHash` |
+| Public, in this order | `proofNumber`, the circuit's name for the profile id as a number; `labelHash`; `keyX`, `keyY`, the verifier key's point; `nameHash` |
 
 1. The number is `Poseidon(secret, nameHash)`.
 2. circomlib's `EdDSAPoseidonVerifier`, unchanged, checks that the key signed
    `Poseidon(nameHash, number, facts)`.
-3. `proofNumber` is `Poseidon(secret, labelHash)`, as keys/ makes a proof number
+3. `proofNumber` is `Poseidon(secret, labelHash)`, as keys/ makes a profile id
    ([keys](../keys/README.md#the-profile-id)).
 
-- The label hash is public, though the proof number already fixes it, so that the proof's public
+- The label hash is public, though the profile id already fixes it, so that the proof's public
   numbers name their label on their own.
 - **Where it is kept:** an entry in the profile's folder at `proof/verification/<key>`, one for each
   verifier key:
@@ -137,16 +141,13 @@ one my proof secret gives for this label.*
   { "name": <the verifier's name>, "version": "1", "proof": <256 bytes> }
   ```
 
-  The proof is spelled as keys/ spells its own ([keys](../keys/README.md#the-main-key-proof)).
   `version` names the circuit and setup it was made with (`VERIFICATION_VERSION`); it is not one of
   the public numbers, since it picks which proof check key to use.
-- **A reader** takes the label from the folder's profile entry and the proof number from its main
-  key proof, once that proof checks (hosts/'s `profileOf`); the key from the path and the name from
-  the body; and works out both hashes itself (`checkVerificationProof`). It gets `{ key, name }`
-  when the proof holds; `{ unknownVersion }` for a version it does not know, so an app can say
-  "update" and not "false"; and `null` for anything else. The entry carries no proof number, so a
-  proof copied to another folder fails there. A profile is verified, for a reader, when an entry
-  under `proof/verification/` holds for a key that reader trusts.
+- **A reader** takes the profile id and the label from the folder's profile entry, the key from the
+  path and the name from the body, and works out both hashes itself (`checkVerificationProof`). It
+  gets `{ key, name }` when the proof holds; `{ unknownVersion }` for a version it does not know,
+  so an app can say "update" and not "false"; and `null` for anything else. A profile is verified,
+  for a reader, when an entry under `proof/verification/` holds for a key that reader trusts.
 - `verificationProof` refuses a signature for another proof secret or name, and one its key did
   not sign, before proving anything.
 
@@ -186,23 +187,27 @@ in what that verifier signed, and I made this for this reader at this time.*
     "match": <decimal text>, "proof": <256 bytes> } }
   ```
 
-  It names no folder or profile: the reader takes the proof number and label from the sender's
+  It names no folder or profile: the reader takes the profile id and label from the sender's
   folder, as for the verification proof. A field the reader does not know is skipped.
 - `factsProof` refuses what `verificationProof` refuses, and also a signature with no facts list,
   more than eight facts, and a fact the list does not hold, before proving anything.
-  `checkFactsProof` takes the body, the sender's proof number and label, whom the reader knows
+  `checkFactsProof` takes the body, the sender's profile id and label, whom the reader knows
   itself as, and the oldest time it accepts. It answers as `checkVerificationProof` does, with the
   proof in place of `{ key, name }`.
 - Eight slots and 256 facts are this circuit's; others are a new circuit and a new setup.
 
 ### The setups
 
-Each proof has its own setup, in `proof/<name>/setup/`, made as keys/ makes its own
-([keys](../keys/README.md#the-setup)): phase 1 is the same public file, `ppot_0080_16.ptau`; phase 2
-is one contribution, made once by one party with `proof/setup.sh <name>`. One-party setups are what
-there is today; a public setup ceremony is planned once the circuits stop changing.
+A Groth16 proof needs a setup, made once for its circuit: whoever knows all of its secret randomness
+could make a false proof. Each proof has its own, in `proof/<name>/setup/`.
 
-- **Committed:** the proving key, the witness generator, the proof check key
+- **Phase 1** is public: PSE's Perpetual Powers of Tau, `ppot_0080_16.ptau`, pinned by SHA-256,
+  the same file for both proofs.
+- **Phase 2** is one contribution, made once by one party with `proof/setup.sh <name>`. One-party
+  setups are what there is today; a public setup ceremony is planned once the circuits stop
+  changing.
+- **Committed:** the proving key, the witness generator (the program that works out a proof's
+  private numbers), the proof check key
   (`verification-key.json`, and the same in `src/<name>-key.ts`), and `setup.json`
   ([verification](proof/verification/setup/setup.json), [facts](proof/facts/setup/setup.json)),
   which records the toolchain, phase 1, the contribution's hash, and every file's size and SHA-256.
@@ -232,7 +237,7 @@ signature about 90 ms; most of each is the list's tree.
 ## Use it
 
 ```ts
-import { newSeed, proofNumber, verifierNumber } from '@foundationforest/keys'
+import { newSeed, profileId, verifierNumber } from '@foundationforest/keys'
 import { checkFactsProof, checkSignature, checkVerificationProof, factsNumber, factsProof, newFact, signPerson, verificationProof, verifierKey } from '@foundationforest/verifiers'
 
 const setup = (p: string) => ({ wasm: `proof/${p}/setup/${p}.wasm`, zkey: `proof/${p}/setup/${p}.zkey` }) // from verifiers/
@@ -254,8 +259,8 @@ console.log(checkSignature(signature)) // true
 const label = 'tutoring/tutor'
 const { path, body } = await verificationProof({ seed, signature, label, artifacts: setup('verification') })
 
-// A reader takes the proof number and label the folder shows (hosts/'s profileOf).
-const shown = { proofNumber: await proofNumber(seed, label), label }
+// A reader takes the profile id and label the folder's profile entry states.
+const shown = { profileId: await profileId(seed, label), label }
 console.log(await checkVerificationProof({ path, body, ...shown })) // { key: verifier.key, name }
 
 // One fact, made for one reader, now.
@@ -285,7 +290,7 @@ signatures against zk-kit's and `test/vectors.json`; runs with no `Buffer`; and 
 ## Promises
 
 - A verification proof holds only when that key signed, under that name, for the number the
-  prover's proof secret gives at that name, and only on the profile with that proof number.
+  prover's proof secret gives at that name, and only on the profile with that profile id.
 - It shows which key and name signed and nothing else: not the number, the signature, the facts, or
   the person's other profiles.
 - A facts proof shows only facts that verifier signed, and holds only for the reader and the time it
@@ -299,6 +304,8 @@ signatures against zk-kit's and `test/vectors.json`; runs with no `Buffer`; and 
 - Each setup was made by one party, the Forest Foundation, which ran `proof/setup.sh` and so could
   make a false proof for that circuit.
 - A verifier's name beside a proof is a claim; the key is the fact. Anyone can write any name.
+- A verification proof copied into another folder whose profile entry states the same profile id
+  and label holds there too: nothing in the proof names its folder.
 - A verifier can sign for people who do not exist, or for one person twice, on two seeds.
 - A verifier knows every fact it signed.
 - A leaked verifier key signs for anyone, and a verification proof carries no date to tell one made

@@ -2,11 +2,10 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { sign } from '@foundationforest/keys'
+import { MAIN_SIGNATURE_LENGTH, sign } from '@foundationforest/keys'
 import { type Fields, entry, signEntry } from '../src/entry.ts'
 import { liveContent, viewFolder } from '../src/view.ts'
-import { b64u } from '../src/bytes.ts'
-import { FOLDER, LAPTOP, MINUTE, T0, asLaptop, asPhone, laptop, listed, listingBody, main, phone, profile, profileBody } from './fixtures.ts'
+import { FOLDER, LAPTOP, MINUTE, T0, asLaptop, asPhone, laptop, listed, listingBody, phone, profile, profileBody } from './fixtures.ts'
 
 const p0 = profile(profileBody('calculus', { keys: [listed(['write']), listed(['write'], laptop, LAPTOP)] }), T0)
 
@@ -21,9 +20,9 @@ test('rule 1: an entry dated more than ten minutes ahead of the clock is held ba
 
 test('rule 2: the current profile entry is the newest the main key signed; one it did not sign is nothing', () => {
   const p1 = profile(profileBody('algebra', { keys: [listed(['write'])] }), T0 + 1)
-  // Another main key signs a newer profile entry that names this folder's main key.
-  const fields: Fields = { v: 1, folder: FOLDER, path: 'profile', time: T0 + 2, main: b64u.encode(main.publicKey), body: profileBody('forged') }
-  const forged = signEntry(fields, new Uint8Array(0), () => new Uint8Array(49_856))
+  // A newer profile entry for this folder, with a signature its main key did not make.
+  const fields: Fields = { v: 1, folder: FOLDER, path: 'profile', time: T0 + 2, body: profileBody('forged') }
+  const forged = signEntry(fields, new Uint8Array(0), () => new Uint8Array(MAIN_SIGNATURE_LENGTH))
   const v = viewFolder(FOLDER, [forged, p1, p0], T0 + MINUTE)
   assert.equal(v.profile?.id, p1.id)
   assert.equal(v.ignored.get(forged.id), 'signature')

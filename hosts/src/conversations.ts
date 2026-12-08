@@ -7,8 +7,8 @@
 //
 // An item on the wire is two blocks: its outside text, `{ v, address, files? }`, which is all a host
 // reads, and its locked bytes, lockWith(the key, signed text). The signed text (signed.ts) is the
-// start, `{ v, address, host, folder, key, time, members, continues? }`, with a full signature, or a
-// message, `{ v, address, folder, key, time, body, files? }`, with a small signature or a full one.
+// start, `{ v, address, host, folder, key, time, members, continues? }`, or a message,
+// `{ v, address, folder, key, time, body, files? }`, each with the access key's signature.
 // `folder` and `key` name who signed; the start's `host` is the one host the conversation is at. The
 // text names the address, so an item cannot be moved to another conversation.
 //
@@ -18,7 +18,7 @@
 // member's key with `write-conversations` signed, taken by the host at or before that key's end. A
 // copy at another host counts for nothing: its start names the first.
 
-import { SMALL_SIGNATURE_LENGTH, check, checkSmall, hkdf, lockWith, openWith, sign, signSmall } from '@foundationforest/keys'
+import { check, hkdf, lockWith, openWith, sign } from '@foundationforest/keys'
 import { b64u, base58, bytesOf, idBytesOf, utf8 } from './bytes.ts'
 import { type Json, canonical, checkValue } from './canonical.ts'
 import { type Body, type Entry, KEY_ID, VERSION, type Writer, isDelete } from './entry.ts'
@@ -86,9 +86,9 @@ async function lockItem(key: Uint8Array, inside: { [key: string]: Json }, signWi
 }
 
 /**
- * The start: the first item, signed with a full signature. `host` is the one host the conversation is
- * added at; `members` are folder ids, the writer's own included; `continues` names an earlier
- * conversation, by its host and key, and hands it to every member listed.
+ * The start: the first item. `host` is the one host the conversation is added at; `members` are
+ * folder ids, the writer's own included; `continues` names an earlier conversation, by its host and
+ * key, and hands it to every member listed.
  */
 export async function startItem(writer: Writer, key: Uint8Array, host: string, members: string[], time: number, continues?: { host: string; key: Uint8Array }): Promise<Item> {
   const fields: { [key: string]: Json } = { v: VERSION, address: await addressOf(key), host, folder: writer.folder, key: writer.id, time, members: [...members] }
@@ -97,14 +97,11 @@ export async function startItem(writer: Writer, key: Uint8Array, host: string, m
   return lockItem(key, fields, (bytes) => sign(writer.key, bytes))
 }
 
-/**
- * A message: any body, the apps' to agree, and any locked files (lockFile). Signed with a small
- * signature, or a full one when `full`: one meant to be shown outside the conversation.
- */
-export async function messageItem(writer: Writer, key: Uint8Array, body: Body, time: number, options: { files?: LockedFile[]; full?: boolean } = {}): Promise<Item> {
+/** A message: any body, the apps' to agree, and any locked files (lockFile). */
+export async function messageItem(writer: Writer, key: Uint8Array, body: Body, time: number, options: { files?: LockedFile[] } = {}): Promise<Item> {
   const fields: { [key: string]: Json } = { v: VERSION, address: await addressOf(key), folder: writer.folder, key: writer.id, time, body, ...(options.files && { files: options.files }) }
   checkInside(fields, fields.address as string, options.files?.map(lockedFileName) ?? [])
-  return lockItem(key, fields, (bytes) => (options.full ? sign(writer.key, bytes) : signSmall(writer.key, bytes)), options.files)
+  return lockItem(key, fields, (bytes) => sign(writer.key, bytes), options.files)
 }
 
 const START_FIELDS = new Set(['v', 'address', 'host', 'folder', 'key', 'time', 'members', 'continues'])
@@ -175,19 +172,15 @@ export type IgnoredItem = 'locked' | 'start' | 'host' | 'member' | 'unlisted' | 
 /**
  * Whether signed text counts as its writer's: the profile entry given is its folder's, signed by its
  * main key and no delete; it lists the key the text names with `write-conversations`; the key had not
- * ended at `taken`, the host's time; and the signature checks, a full one where `full`, else small or
- * full, by its length. Null when it counts; else why not.
+ * ended at `taken`, the host's time; and the signature checks. Null when it counts; else why not.
  */
-export function checkWriter(signed: Signed, profile: Entry | null | undefined, taken: number, full: boolean): 'unlisted' | 'signature' | null {
+export function checkWriter(signed: Signed, profile: Entry | null | undefined, taken: number): 'unlisted' | 'signature' | null {
   const { folder, key: id } = signed.value as { folder: string; key: string }
   if (!profile || profile.fields.folder !== folder || isDelete(profile) || !mainSigned(profile)) return 'unlisted'
   const key = keysOf(profile.fields.body).find((k) => k.id === id && k.rights.includes('write-conversations'))
   if (!key || (key.end !== undefined && taken > key.end)) return 'unlisted'
-  const small = signed.signature.length === SMALL_SIGNATURE_LENGTH
-  if (small && full) return 'signature'
-  const publicKey = bytesOf(small ? key.small : key.signing)
-  const ok = publicKey !== null && (small ? checkSmall(publicKey, signed.signed, signed.signature) : check(publicKey, signed.signed, signed.signature))
-  return ok ? null : 'signature'
+  const publicKey = bytesOf(key.signing)
+  return publicKey !== null && check(publicKey, signed.signed, signed.signature) ? null : 'signature'
 }
 
 /** An item as a page gives it: its number in the conversation, the host's time, and the item. */
@@ -212,9 +205,9 @@ export type ConversationView = {
 /**
  * A conversation as a reader takes it, from the rows it read at `host` and its key: the start is the
  * first item, in the host's order, that opens with the key and is a start, and counts only when it
- * names that host and its starter's key signed it with a full signature (checkWriter); a second start
- * counts for nothing, nor does anything before the start. Then an item after it counts when its writer
- * is a member and checkWriter passes at the host's time. `profileOf` is asked once a folder.
+ * names that host and its starter's key signed it (checkWriter); a second start counts for nothing,
+ * nor does anything before the start. Then an item after it counts when its writer is a member and
+ * checkWriter passes at the host's time. `profileOf` is asked once a folder.
  */
 export async function viewConversation(host: string, rows: ItemRow[], key: Uint8Array, profileOf: ProfileOf): Promise<ConversationView> {
   const address = await addressOf(key)
@@ -238,7 +231,7 @@ export async function viewConversation(host: string, rows: ItemRow[], key: Uint8
   const first = opened.find((r) => r.opened.kind === 'start')
   if (first) {
     // A copy read at another host than the start names counts for nothing.
-    const why = (first.opened.fields as StartFields).host !== origin ? 'host' : checkWriter(first.opened.signed, await profile(first.opened.fields.folder), first.time, true)
+    const why = (first.opened.fields as StartFields).host !== origin ? 'host' : checkWriter(first.opened.signed, await profile(first.opened.fields.folder), first.time)
     if (why) ignored.set(first.number, why)
     else {
       view.start = first as ConversationView['start']
@@ -261,7 +254,7 @@ export async function viewConversation(host: string, rows: ItemRow[], key: Uint8
       ignored.set(row.number, 'member')
       continue
     }
-    const why = checkWriter(row.opened.signed, await profile(folder), row.time, false)
+    const why = checkWriter(row.opened.signed, await profile(folder), row.time)
     if (why) ignored.set(row.number, why)
     else view.items.push(row)
   }

@@ -90,7 +90,6 @@ export {
   removeRequest,
   unlockKnock,
 } from './knocks.ts'
-export { MAIN_KEY_PROOF_PATH, type ShownProfile, mainKeyProofBody, profileOf } from './proofs.ts'
 export {
   ENTRIES_TYPE,
   MAX_BUSY_WAIT_MS,

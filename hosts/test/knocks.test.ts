@@ -36,7 +36,7 @@ async function put(m: Main, body: Body, at: string, time = Date.now()): Promise<
 }
 
 /** The keys a profile entry lists, for a body: each key, id and rights. */
-const keys = (...listed: Array<[Pick<AccessKey, 'signing' | 'small' | 'encryption'>, string, Right[]]>) => listed.map(([k, id, rights]) => listKey(k, id, rights)) as unknown as Body[]
+const keys = (...listed: Array<[Pick<AccessKey, 'signing' | 'encryption'>, string, Right[]]>) => listed.map(([k, id, rights]) => listKey(k, id, rights)) as unknown as Body[]
 
 /** A knock left at a host: `ok`, the host's message, or the code it refused it with. */
 async function leave(at: string, k: Knock): Promise<string> {

@@ -3,9 +3,9 @@
 // devices that move to the same count get the same key: no lost note locks a person out of their
 // own folder.
 
-import { ml_kem1024_p384 } from '@noble/post-quantum/hybrid.js'
+import { ml_kem768_x25519 } from '@noble/post-quantum/hybrid.js'
 import { KEY_LENGTH } from './lock.ts'
-import { TEXT, assertBytes, hkdf } from './recipe.ts'
+import { TEXT, assertBytes, copy, hkdf } from './recipe.ts'
 
 export const KNOCK_SECRET_LENGTH = 32
 
@@ -13,7 +13,7 @@ export const KNOCK_SECRET_LENGTH = 32
 export type KnockKey = {
   /** The knock key's secret, 32 bytes: the seed of its encryption key, and what is handed out. */
   secret: Uint8Array
-  /** Public, 1,665 bytes: what others lock to. */
+  /** Public, 1,216 bytes: what others lock to. */
   encryption: Uint8Array
   /** The private key, which is the secret itself. */
   private: { encryption: Uint8Array }
@@ -32,12 +32,14 @@ export async function knockKey(mainSecret: Uint8Array, count: number): Promise<K
 }
 
 /**
- * The knock key from its secret: what whoever is handed it runs. The secret is the seed of an
- * MLKEM1024-P384 key itself, made as an access key's encryption key is made from its `encrypt` bytes.
+ * The knock key from its secret: what whoever is handed it runs. The secret is X-Wing's private key
+ * itself, made into a key pair as an access key's encryption key is made from its `encrypt` bytes.
+ * The key holds its own copy, so what the caller later does with its bytes does not change it.
  */
 export async function knockKeyFrom(secret: Uint8Array): Promise<KnockKey> {
   assertBytes("a knock key's secret", secret, KNOCK_SECRET_LENGTH)
-  return { secret, encryption: ml_kem1024_p384.keygen(secret).publicKey, private: { encryption: secret } }
+  const own = copy(secret)
+  return { secret: own, encryption: ml_kem768_x25519.keygen(own).publicKey, private: { encryption: own } }
 }
 
 /** The folder key a main key's secret gives for a count: a key to lock and open with (lockWith, openWith). */

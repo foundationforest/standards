@@ -1,17 +1,17 @@
 // The verification proof (../README.md, The verification proof): "a verifier with this key signed,
-// under this name, for the number my proof secret gives at that name, and this proof number is the
+// under this name, for the number my proof secret gives at that name, and this profile id is the
 // one my proof secret gives for this label." Groth16 on BN254; the circuit is
 // proof/verification/verification.circom.
 //
 // It is kept in the profile's folder at proof/verification/<key>, one entry per verifier key:
 //   body: { name, version, proof }
-// The entry does not carry the proof number: a reader takes it from the folder's main key proof
-// (hosts/'s profileOf), so a proof copied to another folder fails there.
+// The entry does not carry the profile id: a reader takes it, and the label, from the folder's
+// profile entry.
 
-import { BN254_R, TEXT, proofNumber, proofSecret, verifierNumber, type Artifacts } from '@foundationforest/keys'
+import { TEXT, profileId, profileIdNumber, proofSecret, verifierNumber } from '@foundationforest/keys'
 import { checkNumber, pointOf } from './key.ts'
 import { isObject, isText } from './list.ts'
-import { holds, isProof, prove } from './proof.ts'
+import { type Artifacts, holds, isProof, prove } from './proof.ts'
 import { type Read, type VerifierSignature, hashNumber, readFields, signedNumber } from './signature.ts'
 import { VERIFICATION_PROOF_KEY } from './verification-key.ts'
 
@@ -30,7 +30,7 @@ export type VerificationBody = {
   name: string
   /** The name of the circuit and setup it was made with. */
   version: string
-  /** The proof's 256 bytes in base64url without padding, as keys/ spells its proof. */
+  /** The proof's 256 bytes in base64url without padding (proof.ts). */
   proof: string
 }
 
@@ -45,12 +45,15 @@ export const secretNumber = async (seed: Uint8Array): Promise<bigint> => (await 
 
 /**
  * What the verification proof's circuit takes, and the public numbers it gives, in the circuit's
- * order: the proof number, the label's hash, the key's x and y, the name hash. Nothing is checked:
- * `verificationProof` checks first; this is exported for tests that drive the circuit themselves.
+ * order: the profile id's number, the label's hash, the key's x and y, the name hash. Nothing is
+ * checked: `verificationProof` checks first; this is exported for tests that drive the circuit
+ * themselves.
  */
 export function verificationInput(secret: bigint, read: Read, label: string, number: bigint): { input: Record<string, bigint>; publicNumbers: bigint[] } {
   const labelHash = hashNumber(TEXT.profile(label))
   const publicNumbers = [number, labelHash, read.point[0], read.point[1], read.nameHash]
+  // `proofNumber` is the circuit's own name for the profile id's number: a name baked into the
+  // circuit, so it stays, or the circuit and its setup would change.
   const input = { proofNumber: number, labelHash, keyX: read.point[0], keyY: read.point[1], nameHash: read.nameHash, secret, facts: read.facts, R8x: read.signed.R8[0], R8y: read.signed.R8[1], S: read.signed.S }
   return { input, publicNumbers }
 }
@@ -72,21 +75,21 @@ export async function signatureFor(seed: Uint8Array, signature: VerifierSignatur
  */
 export async function verificationProof(input: { seed: Uint8Array; signature: VerifierSignature; label: string; artifacts: Artifacts }): Promise<{ path: string; body: VerificationBody }> {
   const read = await signatureFor(input.seed, input.signature)
-  const { input: signals, publicNumbers } = verificationInput(await secretNumber(input.seed), read, input.label, await proofNumber(input.seed, input.label))
+  const { input: signals, publicNumbers } = verificationInput(await secretNumber(input.seed), read, input.label, profileIdNumber(await profileId(input.seed, input.label)))
   const proof = await prove(signals, publicNumbers, input.artifacts)
   return { path: `${VERIFICATION_PATH}/${read.json.key}`, body: { name: read.json.name, version: VERIFICATION_VERSION, proof } }
 }
 
 /**
- * Does this verification proof entry hold for the profile with this proof number and label: did the
+ * Does this verification proof entry hold for the profile with this profile id and label: did the
  * key its path names sign, under the name its body says, for the number the same proof secret
- * gives at that name? The proof number and label are what the folder shows (hosts/'s profileOf),
- * never the entry's. Gives the key and the name when it holds; `{ unknownVersion }` for a version
- * this library does not know; null for anything else.
+ * gives at that name? The profile id and label are what the folder's profile entry states, never
+ * the entry's. Gives the key and the name when it holds; `{ unknownVersion }` for a version this
+ * library does not know; null for anything else.
  */
-export async function checkVerificationProof(input: { path: string; body: unknown; proofNumber: bigint; label: string }): Promise<Verified | UnknownVersion | null> {
+export async function checkVerificationProof(input: { path: string; body: unknown; profileId: string; label: string }): Promise<Verified | UnknownVersion | null> {
   try {
-    const { path, body, proofNumber: number, label } = input
+    const { path, body, label } = input
     if (typeof path !== 'string' || !path.startsWith(`${VERIFICATION_PATH}/`)) return null
     const key = path.slice(VERIFICATION_PATH.length + 1)
     const point = pointOf(key)
@@ -94,8 +97,7 @@ export async function checkVerificationProof(input: { path: string; body: unknow
     if (body.version !== VERIFICATION_VERSION) return { unknownVersion: body.version }
     const { name, proof } = body
     if (!isText(name) || !isProof(proof) || !isText(label)) return null
-    if (typeof number !== 'bigint' || number < 0n || number >= BN254_R) return null
-    const shown = [number, hashNumber(TEXT.profile(label)), point[0], point[1], hashNumber(TEXT.verifier(name))]
+    const shown = [profileIdNumber(input.profileId), hashNumber(TEXT.profile(label)), point[0], point[1], hashNumber(TEXT.verifier(name))]
     return (await holds(VERIFICATION_PROOF_KEY, shown, proof)) ? { key, name } : null
   } catch {
     return null

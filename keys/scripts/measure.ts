@@ -3,27 +3,14 @@
 //   npm run measure
 //
 // Each step runs six times, on the seed 00 01 … 1f: the first run is dropped, since it loads and
-// warms the code, and the median of the other five is printed. Proving memory is the peak resident
-// memory of a separate Node process that proves once.
+// warms the code, and the median of the other five is printed.
 
-import { execFileSync } from 'node:child_process'
 import { cpus } from 'node:os'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { accessKey, accessKeyFrom, check, checkMain, checkMainKeyProof, checkSmall, folderKey, knockKey, lock, lockWith, mainKey, mainKeyProof, newKey, open, openWith, profileId, sign, signMain, signSmall } from '../src/index.ts'
+import { accessKey, accessKeyFrom, check, checkMain, folderKey, knockKey, lock, lockWith, mainKey, newKey, open, openWith, profileId, sign, signMain } from '../src/index.ts'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const artifacts = { wasm: join(here, '../proof/setup/main-key.wasm'), zkey: join(here, '../proof/setup/main-key.zkey') }
 const seed = Uint8Array.from({ length: 32 }, (_, i) => i)
 const label = 'tutoring/tutor'
 const bytes = new TextEncoder().encode('hello')
-
-if (process.argv.includes('--prove-once')) {
-  const main = await mainKey(seed, label)
-  await mainKeyProof(seed, label, main.publicKey, artifacts)
-  console.log(Math.round(process.resourceUsage().maxRSS / 1024))
-  process.exit(0)
-}
 
 async function median<T>(what: string, run: () => T | Promise<T>): Promise<T> {
   const times: number[] = []
@@ -47,19 +34,12 @@ const key = await median('an access key, made from the main key', () => accessKe
 await median('an access key, made from its secret', () => accessKeyFrom(key.secret))
 await median('a knock key, made from the main key', () => knockKey(main.secret, 1))
 await median('a folder key, made from the main key', () => folderKey(main.secret, 1))
-const full = await median('a full signature, signing', () => sign(key, bytes))
-await median('a full signature, checking', () => check(key.signing, bytes, full))
-const small = await median('a small signature, signing', () => signSmall(key, bytes))
-await median('a small signature, checking', () => checkSmall(key.small, bytes, small))
+const signature = await median('a signature, signing', () => sign(key, bytes))
+await median('a signature, checking', () => check(key.signing, bytes, signature))
 const locked = await median('locking to one access key', () => lock([key.encryption], bytes))
 await median('opening it', () => open(key, locked))
 const shared = newKey()
 const megabyte = new Uint8Array(1 << 20)
 const lockedWith = await median('locking 1 MB with a key', () => lockWith(shared, megabyte))
 await median('opening it', () => openWith(shared, lockedWith))
-const proof = await median('the main key proof, proving', () => mainKeyProof(seed, label, main.publicKey, artifacts))
-await median('the main key proof, checking', () => checkMainKeyProof(proof))
-const peak = execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--prove-once'], { encoding: 'utf8' }).trim()
-console.log(`\nproving once in a new process: peak memory ${peak} MB`)
-console.log(`sizes: main signature ${mainSignature.length}, full signature ${full.length}, small signature ${small.length}, locked to one key ${locked.length - bytes.length} more than the content`)
-process.exit(0)
+console.log(`\nsizes: main public key ${main.publicKey.length}, main signature ${mainSignature.length}, signing key ${key.signing.length}, signature ${signature.length}, encryption key ${key.encryption.length}, locked to one key ${locked.length - bytes.length} more than the content`)

@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lockWith, newKey, openWith, sign, signSmall } from '@foundationforest/keys'
+import { lockWith, newKey, openWith, sign } from '@foundationforest/keys'
 import { b64u, utf8 } from '../src/bytes.ts'
 import { canonical } from '../src/canonical.ts'
 import { type Item, type ItemRow, addressOf, messageItem, openItem, readItem, startItem, viewConversation } from '../src/conversations.ts'
@@ -57,16 +57,16 @@ test('the start is the first item that opens and is a start; a second start, and
   assert.deepEqual([...view.ignored].sort(([a], [b]) => a - b), [[1, 'start'], [2, 'locked'], [4, 'start']])
 })
 
-test('the start takes a full signature: one with a small signature counts for nothing, and nothing after it counts', async () => {
+test("the start's signature is checked: one another key signed counts for nothing, and nothing after it counts", async () => {
   const fields = { v: 1, address: await addressOf(K), host: HOST, folder: FOLDER, key: PHONE, time: T0, members: MEMBERS }
-  const small = await itemOf(K, fields, (bytes) => signSmall(phone, bytes))
+  const forged = await itemOf(K, fields, (bytes) => sign(student, bytes))
   const start = await startItem(asPhone, K, HOST, MEMBERS, T0)
-  const view = await viewConversation(HOST, rows(small, start, await messageItem(asStudent, K, { text: 'hello' }, T0)), K, both)
+  const view = await viewConversation(HOST, rows(forged, start, await messageItem(asStudent, K, { text: 'hello' }, T0)), K, both)
   assert.equal(view.start, null)
   assert.deepEqual([...view.ignored], [[1, 'signature'], [2, 'start'], [3, 'start']])
 })
 
-test('the start names its host, under its full signature: read at another host, a copy counts for nothing; a start naming no host does not open', async () => {
+test('the start names its host, under its signature: read at another host, a copy counts for nothing; a start naming no host does not open', async () => {
   const start = await startItem(asPhone, K, HOST, MEMBERS, T0)
   const reply = await messageItem(asStudent, K, { text: 'hello' }, T0)
   const copy = await viewConversation(HOST_B, rows(start, reply), K, both)
@@ -82,7 +82,7 @@ test('an item counts only from a member, by a key its profile entry lists with w
   const start = await startItem(asPhone, K, HOST, MEMBERS, T0)
   const alone = await startItem(asPhone, K, HOST, [FOLDER], T0)
   const byLaptop = await messageItem(asLaptop, K, { text: 'write, not write-conversations' }, T0)
-  const forged = await itemOf(K, { v: 1, address: await addressOf(K), folder: FOLDER, key: LAPTOP, time: T0, body: { text: 'the phone signed it' } }, (bytes) => signSmall(phone, bytes))
+  const forged = await itemOf(K, { v: 1, address: await addressOf(K), folder: FOLDER, key: LAPTOP, time: T0, body: { text: 'the phone signed it' } }, (bytes) => sign(phone, bytes))
   const fromStudent = await messageItem(asStudent, K, { text: 'hello' }, T0)
   const view = await viewConversation(HOST, rows(start, byLaptop, forged, fromStudent), K, both)
   assert.deepEqual(view.items.map((r) => r.number), [1, 4])
@@ -91,7 +91,7 @@ test('an item counts only from a member, by a key its profile entry lists with w
   assert.deepEqual([...(await viewConversation(HOST, rows(alone, fromStudent), K, both)).ignored], [[2, 'member']])
   assert.deepEqual([...(await viewConversation(HOST, rows(start, fromStudent), K, profiles(tutorProfile))).ignored], [[2, 'unlisted']])
   // The same key named, another key's signature: the student's signature on a message naming the phone.
-  const notPhone = await itemOf(K, { v: 1, address: await addressOf(K), folder: FOLDER, key: PHONE, time: T0, body: { text: 'hi' } }, (bytes) => signSmall(student, bytes))
+  const notPhone = await itemOf(K, { v: 1, address: await addressOf(K), folder: FOLDER, key: PHONE, time: T0, body: { text: 'hi' } }, (bytes) => sign(student, bytes))
   assert.deepEqual([...(await viewConversation(HOST, rows(start, notPhone), K, both)).ignored], [[2, 'signature']])
 })
 
@@ -112,18 +112,16 @@ test("a message from an ended key counts only if the host took it at or before t
   assert.deepEqual([...view.ignored], [[3, 'unlisted']])
 })
 
-test("a message takes a small signature or a full one; the start's continues names the earlier conversation's host and key, and hands it to every member", async () => {
+test("a message is signed with the key's 64-byte signature; the start's continues names the earlier conversation's host and key, and hands it to every member", async () => {
   const earlier = newKey()
   const start = await startItem(asPhone, K, HOST, MEMBERS, T0, { host: HOST, key: earlier })
   const opened = await openItem(start, K)
   assert.equal(opened.kind, 'start')
   assert.deepEqual(opened.kind === 'start' && opened.fields.continues, { host: HOST, conversationKey: b64u.encode(earlier) })
-  const small = await messageItem(asStudent, K, { text: 'small' }, T0)
-  const full = await messageItem(asStudent, K, { text: 'to show outside' }, T0, { full: true })
-  assert.equal((await openItem(small, K)).signed.signature.length, 96)
-  assert.ok((await openItem(full, K)).signed.signature.length > 4_000)
-  const view = await viewConversation(HOST, rows(start, small, full), K, both)
-  assert.deepEqual(view.items.map((r) => r.number), [1, 2, 3])
+  const message = await messageItem(asStudent, K, { text: 'hello' }, T0)
+  assert.equal((await openItem(message, K)).signed.signature.length, 64)
+  const view = await viewConversation(HOST, rows(start, message), K, both)
+  assert.deepEqual(view.items.map((r) => r.number), [1, 2])
 })
 
 test("a message's files: outside, locked files the host keeps; inside, their real types and keys; outside and inside must agree", async () => {

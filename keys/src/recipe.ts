@@ -13,7 +13,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 export const TEXT = {
   /** From the seed: the proof secret, the only secret a proof takes. */
   proof: 'forest/proof',
-  /** From the proof secret: a profile's id (SHA-256) and proof number (Poseidon). The empty label gives one like any other. */
+  /** From the proof secret: a profile's id (Poseidon). The empty label gives one like any other. */
   profile: (label: string) => `forest/profile/${label}`,
   /** From the proof secret: the person's number at a verifier (Poseidon). */
   verifier: (name: string) => `forest/verifier/${name}`,
@@ -29,8 +29,6 @@ export const TEXT = {
   folder: (count: number) => `folder/${count}`,
   /** From an access key's secret: its signing key. */
   sign: 'sign',
-  /** From an access key's secret: its small signing key. */
-  small: 'small',
   /** From an access key's secret: its encryption key. */
   encrypt: 'encrypt',
 } as const
@@ -38,7 +36,7 @@ export const TEXT = {
 /** The seed is 32 bytes, and so is every secret the recipe passes on. */
 export const SEED_LENGTH = 32
 
-/** A text's hash is 24 bytes: with the 31 of the proof secret, one SHA-256 block. */
+/** A text's hash is 24 bytes: read big-endian, a number below the proofs' field, as a proof takes it. */
 export const TEXT_HASH_LENGTH = 24
 
 /**

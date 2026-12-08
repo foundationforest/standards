@@ -27,9 +27,9 @@ export type NoteContents = { folderKeys: Map<number, Uint8Array>; knockKeys: Map
 
 const isObject = (v: unknown): v is { [key: string]: unknown } => v !== null && typeof v === 'object' && !Array.isArray(v)
 
-/** An access key as a profile entry lists it: its id, its three public keys, and its rights. Its note comes from giveNotes. */
-export function listKey(key: Pick<AccessKey, 'signing' | 'small' | 'encryption'>, id: string, rights: Right[]): ListedKey {
-  return { id, signing: b64u.encode(key.signing), small: b64u.encode(key.small), encryption: b64u.encode(key.encryption), rights: [...rights] }
+/** An access key as a profile entry lists it: its id, its two public keys, and its rights. Its note comes from giveNotes. */
+export function listKey(key: Pick<AccessKey, 'signing' | 'encryption'>, id: string, rights: Right[]): ListedKey {
+  return { id, signing: b64u.encode(key.signing), encryption: b64u.encode(key.encryption), rights: [...rights] }
 }
 
 /** A note: the contents locked to one encryption key, in base64url. */
@@ -145,7 +145,7 @@ export async function mergeProfiles(mainSecret: Uint8Array, a: Entry, b: Entry):
       keys.set(item.id, { ...item, rights: [...item.rights] })
       continue
     }
-    if (had.signing !== item.signing || had.small !== item.small) throw new Error(`key ${item.id} has two different keys`)
+    if (had.signing !== item.signing) throw new Error(`key ${item.id} has two different signing keys`)
     const end = had.end === undefined ? item.end : item.end === undefined ? had.end : Math.min(had.end, item.end)
     const merged: ListedKey = { ...had, ...item, rights: [...new Set([...item.rights, ...had.rights])] }
     keys.set(item.id, end === undefined ? merged : (ended(merged, end) as ListedKey))

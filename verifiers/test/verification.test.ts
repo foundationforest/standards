@@ -1,17 +1,20 @@
 // The verification proof, end to end: keys/'s test person, a verifier's signature for them, a proof
-// for their profile tutoring/tutor kept in its folder, a reader that takes the proof number from the
-// folder's main key proof, and every way a proof must fail.
+// for their profile tutoring/tutor kept in its folder, a reader that takes the profile id and the label
+// from the folder's profile entry, and every way a proof must fail.
 
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { groth16 } from 'snarkjs'
+import { base64urlnopad } from '@scure/base'
+import { profileId } from '@foundationforest/keys'
 import { entry } from '@foundationforest/hosts'
 import { readFields, signPerson } from '../src/signature.ts'
 import { SUBGROUP_ORDER, signNumber } from '../src/key.ts'
 import { secretNumber, verificationInput } from '../src/verification.ts'
+import { BN254_P } from '../src/proof.ts'
 import { VERIFICATION_PATH, VERIFICATION_VERSION, checkVerificationProof, verificationProof } from '../src/index.ts'
 import {
-  LABEL, NAME, NO_WITNESS, OTHER_LABEL, OTHER_NAME, PROOF_NUMBER, SEED, SIGNATURE, THEIR_SEED, THEIR_SIGNATURE, T0, VERIFICATION,
+  LABEL, NAME, NO_WITNESS, OTHER_LABEL, OTHER_NAME, PROFILE_ID, PROFILE_NUMBER, SEED, SIGNATURE, THEIR_SEED, THEIR_SIGNATURE, T0, VERIFICATION,
   folderOf, otherVerifier, signFor, stopCurve, stranger, verifier,
 } from './fixtures.ts'
 
@@ -20,21 +23,21 @@ after(stopCurve)
 const made = await verificationProof({ seed: SEED, signature: SIGNATURE, label: LABEL, artifacts: VERIFICATION })
 const tutor = await folderOf(SEED, LABEL)
 const { shown } = await tutor.read(entry(tutor.writer, made.path, made.body, T0))
-const good = { path: made.path, body: made.body, proofNumber: shown.proofNumber, label: shown.label }
+const good = { path: made.path, body: made.body, profileId: shown.profileId, label: shown.label }
 
 /** The circuit's input for a signature, straight through snarkjs, past every check the library makes first. */
 const inputOf = async (signature = SIGNATURE, seed = SEED, label = LABEL) => {
   const read = readFields(signature, true)
-  return verificationInput(await secretNumber(seed), read, label, PROOF_NUMBER).input
+  return verificationInput(await secretNumber(seed), read, label, PROFILE_NUMBER).input
 }
 const prove = (input: Record<string, unknown>) => groth16.fullProve(input, VERIFICATION.wasm, VERIFICATION.zkey)
 
-test("a verification proof kept in the profile's folder holds, with the proof number the folder shows", async () => {
+test("a verification proof kept in the profile's folder holds, with the profile id the folder states", async () => {
   assert.equal(made.path, `${VERIFICATION_PATH}/${verifier.key}`)
   assert.deepEqual(Object.keys(made.body).sort(), ['name', 'proof', 'version'])
   assert.equal(made.body.name, NAME)
   assert.equal(made.body.version, VERIFICATION_VERSION)
-  assert.equal(shown.proofNumber, PROOF_NUMBER)
+  assert.equal(shown.profileId, PROFILE_ID)
   assert.deepEqual(await checkVerificationProof(good), { key: verifier.key, name: NAME })
 })
 
@@ -49,28 +52,34 @@ test('it fails for another proof secret: a signature for someone else, or someon
   await assert.rejects(prove(await inputOf(THEIR_SIGNATURE, SEED)), NO_WITNESS)
 })
 
-test('it fails for another key, name, label or proof number', async () => {
+test('it fails for another key, name, label or profile id', async () => {
   assert.equal(await checkVerificationProof({ ...good, path: `${VERIFICATION_PATH}/${otherVerifier.key}` }), null, 'another key')
   assert.equal(await checkVerificationProof({ ...good, body: { ...made.body, name: OTHER_NAME } }), null, 'another name')
   assert.equal(await checkVerificationProof({ ...good, label: OTHER_LABEL }), null, 'another label')
-  assert.equal(await checkVerificationProof({ ...good, proofNumber: PROOF_NUMBER + 1n }), null, 'another proof number')
-  // Straight to the circuit: my signature, with another key, name, label or proof number.
+  assert.equal(await checkVerificationProof({ ...good, profileId: await profileId(SEED, OTHER_LABEL) }), null, 'another profile id')
+  // Straight to the circuit: my signature, with another key, name, label or profile id.
   const input = await inputOf()
   await assert.rejects(prove({ ...input, keyX: otherVerifier.point[0], keyY: otherVerifier.point[1] }), NO_WITNESS)
   await assert.rejects(prove({ ...input, nameHash: readFields(signPerson(verifier, { name: OTHER_NAME, number: 1n, facts: 1n }), true).nameHash }), NO_WITNESS)
   await assert.rejects(prove({ ...input, labelHash: (await inputOf(SIGNATURE, SEED, OTHER_LABEL)).labelHash }), NO_WITNESS)
-  await assert.rejects(prove({ ...input, proofNumber: PROOF_NUMBER + 1n }), NO_WITNESS)
+  await assert.rejects(prove({ ...input, proofNumber: PROFILE_NUMBER + 1n }), NO_WITNESS)
 })
 
-test("copied to another folder, it fails there: the reader takes that folder's proof number", async () => {
+test("copied to another folder, it fails there, unless that folder states the same profile id and label", async () => {
   const student = await folderOf(SEED, OTHER_LABEL)
   const { shown: there } = await student.read(entry(student.writer, made.path, made.body, T0))
   assert.equal(there.label, OTHER_LABEL)
-  assert.equal(await checkVerificationProof({ ...good, proofNumber: there.proofNumber, label: there.label }), null)
-  // Someone else's folder under the same label: their proof number.
+  assert.equal(await checkVerificationProof({ ...good, profileId: there.profileId, label: there.label }), null)
+  // Someone else's folder under the same label: their profile id.
   const theirs = await folderOf(THEIR_SEED, LABEL)
   const { shown: theirShown } = await theirs.read(entry(theirs.writer, made.path, made.body, T0))
-  assert.equal(await checkVerificationProof({ ...good, proofNumber: theirShown.proofNumber, label: theirShown.label }), null)
+  assert.equal(await checkVerificationProof({ ...good, profileId: theirShown.profileId, label: theirShown.label }), null)
+  // Their folder, stating my profile id and label: the proof holds there too. Nothing ties the
+  // proof to a folder yet (README.md, Limits).
+  const copy = await folderOf(THEIR_SEED, LABEL, PROFILE_ID)
+  const { shown: copied } = await copy.read(entry(copy.writer, made.path, made.body, T0))
+  assert.notEqual(copy.folder, tutor.folder)
+  assert.deepEqual(await checkVerificationProof({ ...good, profileId: copied.profileId, label: copied.label }), { key: verifier.key, name: NAME })
 })
 
 test('a forged or changed signature gives no proof', async () => {
@@ -102,20 +111,30 @@ test('a version the reader does not know is its own answer, apart from a proof t
   assert.equal(await checkVerificationProof({ ...good, body: { ...made.body, version: 1 } }), null, 'a version is text')
 })
 
+/** The proof with BN254's base field added to its first coordinate: the same point to snarkjs, in other bytes. */
+const plusField = (proof: string) => {
+  const bytes = base64urlnopad.decode(proof)
+  let n = bytes.subarray(0, 32).reduce((v, b) => (v << 8n) | BigInt(b), 0n) + BN254_P
+  for (let at = 31; at >= 0; at--, n >>= 8n) bytes[at] = Number(n & 0xffn)
+  return base64urlnopad.encode(bytes)
+}
+
 test('the entry in any other spelling is refused', async () => {
   const proof = made.body.proof
   const flip = (proof[0] === 'A' ? 'B' : 'A') + proof.slice(1)
   for (const [what, changed] of [
     ['a path with the key in upper case', { path: made.path.toUpperCase().replace('PROOF/VERIFICATION', VERIFICATION_PATH) }],
     ['a path with a segment more', { path: `${made.path}/x` }],
-    ['another kind of proof', { path: `proof/main-key` }],
+    ['another kind of proof', { path: `proof/other` }],
     ['no name', { body: { version: VERIFICATION_VERSION, proof } }],
     ['a proof with padding', { body: { ...made.body, proof: proof + '=' } }],
     ['a proof in base64', { body: { ...made.body, proof: proof.replace(/-/g, '+').replace(/_/g, '/') } }],
     ['a proof a byte short', { body: { ...made.body, proof: proof.slice(0, -3) } }],
     ['a changed proof', { body: { ...made.body, proof: flip } }],
     ['a body that is not an object', { body: [made.body] }],
-    ['a proof number that is not a number', { proofNumber: String(PROOF_NUMBER) }],
+    ['a profile id in another spelling', { profileId: `1${PROFILE_ID}` }],
+    ['a profile id that is not text', { profileId: PROFILE_NUMBER }],
+    ['a proof with a coordinate plus the base field', { body: { ...made.body, proof: plusField(proof) } }],
     ['a label that is not text', { label: 7 }],
   ] as const) {
     assert.equal(await checkVerificationProof({ ...good, ...(changed as object) } as typeof good), null, what)

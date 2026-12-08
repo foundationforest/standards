@@ -1,19 +1,19 @@
 // The facts proof (../README.md, The facts proof): "a verifier with this key signed, under this
 // name, for the number my proof secret gives at that name; these facts are in what it signed; this
-// proof number is the one my proof secret gives for this label; and I made this for this reader at
+// profile id is the one my proof secret gives for this label; and I made this for this reader at
 // this time." Groth16 on BN254; the circuit is proof/facts/facts.circom, Facts(8, 8).
 //
 // It is kept in no folder. The main way it travels is a message whose body is
 //   { factsProof: { key, name, version, time, to, shown: [{ name, value }], match, proof } }
-// No folder or profile is in it: the reader takes the proof number and label from the sender's
-// folder (hosts/'s profileOf).
+// No folder or profile is in it: the reader takes the profile id and label from the sender's
+// folder's profile entry.
 
-import { BN254_R, TEXT, proofNumber, type Artifacts } from '@foundationforest/keys'
+import { TEXT, profileId, profileIdNumber } from '@foundationforest/keys'
 import { poseidon4 } from 'poseidon-lite/poseidon4'
 import { FACTS_PROOF_KEY } from './facts-key.ts'
 import { pointOf } from './key.ts'
 import { DEPTH, FACTS_SHOWN, type ShownFact, decimal, isObject, isText, textNumber } from './list.ts'
-import { holds, isProof, prove } from './proof.ts'
+import { type Artifacts, holds, isProof, prove } from './proof.ts'
 import { type Read, type VerifierSignature, hashNumber } from './signature.ts'
 import { type UnknownVersion, secretNumber, signatureFor, verificationInput } from './verification.ts'
 
@@ -115,7 +115,7 @@ export async function factsProof(input: {
   artifacts: Artifacts
 }): Promise<FactsProofBody> {
   const read = await signatureFor(input.seed, input.signature)
-  const number = await proofNumber(input.seed, input.label)
+  const number = profileIdNumber(await profileId(input.seed, input.label))
   const { input: signals, publicNumbers } = factsInput(await secretNumber(input.seed), read, { ...input, number })
   const proof = await prove(signals, publicNumbers, input.artifacts)
   return {
@@ -133,28 +133,28 @@ export async function factsProof(input: {
 }
 
 /**
- * Does this facts proof hold, for the profile with this proof number and label, for this reader,
+ * Does this facts proof hold, for the profile with this profile id and label, for this reader,
  * made no earlier than `oldest`: did its key sign the facts it shows, under its name, for the number
- * the same proof secret gives at that name? The proof number and label are what the sender's folder
- * shows (hosts/'s profileOf); `to` is any text the reader knows as itself; the main way is the
- * reader's folder id. Gives the proof when it holds, and the reader then decides whether it trusts
+ * the same proof secret gives at that name? The profile id and label are what the sender's folder's
+ * profile entry states; `to` is any text the reader knows as itself; the main way is the reader's
+ * folder id. Gives the proof when it holds, and the reader then decides whether it trusts
  * its key; `{ unknownVersion }` for a version this library does not know; null for anything else.
  */
 export async function checkFactsProof(input: {
   body: unknown
-  proofNumber: bigint
+  profileId: string
   label: string
   to: string
   oldest: number
 }): Promise<FactsProofBody['factsProof'] | UnknownVersion | null> {
   try {
-    const { body, proofNumber: number, label, to, oldest } = input
+    const { body, label, to, oldest } = input
     const proof = isObject(body) ? body.factsProof : undefined
     if (!isObject(proof) || typeof proof.version !== 'string') return null
     if (proof.version !== FACTS_VERSION) return { unknownVersion: proof.version }
     const read = readFactsProof(proof)
     if (read.to !== to || !Number.isSafeInteger(oldest) || read.time < oldest || !isText(label)) return null
-    if (typeof number !== 'bigint' || number < 0n || number >= BN254_R) return null
+    const number = profileIdNumber(input.profileId)
     const point = pointOf(read.key)
     const shown = read.shown.flatMap(({ name, value }) => [textNumber(name, "a fact's name"), textNumber(value, "a fact's value")])
     const blanks = Array<bigint>(2 * (FACTS_SHOWN - read.shown.length)).fill(0n)

@@ -38,7 +38,7 @@ export const ENTRIES_TYPE = 'application/octet-stream'
 export const READ_TIMEOUT_MS = 60_000
 /**
  * The largest entry, on the wire, a reader takes unless told otherwise. A profile entry carries the
- * main key's signature, 49,856 bytes, and its access keys, over 6 KB each, so this is room for a
+ * main key's signature, 17,088 bytes, and its access keys, about 3.5 KB each, so this is room for a
  * folder with many keys, and for locked entries with a body of some size.
  */
 export const MAX_ENTRY_READ = 1_048_576

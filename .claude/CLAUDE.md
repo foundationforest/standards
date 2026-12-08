@@ -4,15 +4,14 @@ Read `README.md` and the README of the directory you work in before any task.
 
 ## Words
 
-Use these words: seed, proof secret, derive, profile id, proof number, main key, main key proof,
-fingerprint, access key, signing key, small key, encryption key, public encryption key, full
-signature, small signature, profile, Profiles folder, profile entry, entry, folder, folder id,
-folder key, knock key, note, right, start time, conversation, conversation key, start, item, knock,
-knock id, flag, address, label, scope, verifier, verifier key, verified, number at a verifier,
-verifier's signature, facts, fact, salt, facts list, verification proof, reports proof, trust proof,
-facts proof, made for, match number, check, host, host API, host check, service key, connector,
-private, locked (an entry, to a key), envelope, message, inbox, inbox entry, file, pay address, pay
-key, escrow, receipt, deal, index, fee payer, app, market, role, directory.
+Use these words: seed, proof secret, derive, profile id, main key, access key, signing key,
+encryption key, public encryption key, profile, Profiles folder, profile entry, entry, folder,
+folder id, folder key, knock key, note, right, start time, conversation, conversation key, start,
+item, knock, knock id, flag, address, label, scope, verifier, verifier key, verified, number at a
+verifier, verifier's signature, facts, fact, salt, facts list, verification proof, reports proof,
+trust proof, facts proof, made for, match number, check, host, host API, host check, service key,
+connector, private, locked (an entry, to a key), message, file, pay address, pay key, escrow,
+receipt, deal, index, fee payer, app, market, role, directory.
 Plain words, no em-dashes. The seed is a person's one secret, behind all their profiles, kept by
 their app; a profile is its profile id, its main key and its access keys; the proof secret is the
 only secret a proof takes; a verifier's signature is what a verifier signs for your number at it,
@@ -23,7 +22,7 @@ vouch, report).
 
 - Locked, never "sealed".
 - Seed means only a person's seed: a service's own is its secret. Where a FIPS function is named,
-  its own word stays (`SK.seed`, the seed of an ML-DSA-87 key).
+  its own word stays (`SK.seed`, one of an SLH-DSA key's seeds).
 - Profile id, never "address", for a profile. Proof secret, never "seed's number". Number at a
   verifier, never "stamp number". Verifier's signature, never "stamp". Verification proof, never
   "verification" alone or "badge".
@@ -33,10 +32,10 @@ vouch, report).
 - Directory, never "folder", for `keys/`, `verifiers/`, `hosts/`, `proofs/`, `payments/` and the
   rest of the repo's tree: in Forest, a folder is a profile's.
 - Never "record" for what a folder holds (it is an entry), "signer" (a chain's transaction signer
-  keeps the chain's word, in payments/escrows/), "permission", "inbox key" (it is the main key's
-  encryption key), "hosts record" (hosts are the profile entry's), "tag", "stamp proof" (it is a
-  verification proof), "pull", "blob", "letter", "plug" (it is the host API), "mix" (derive),
-  "signing half", "opening half" or "open key" (signing key, encryption key, public encryption key).
+  keeps the chain's word, in payments/escrows/), "permission", "hosts record" (hosts are the profile
+  entry's), "tag", "stamp proof" (it is a verification proof), "pull", "blob", "letter", "plug" (it
+  is the host API), "mix" (derive), "signing half", "opening half" or "open key" (signing key,
+  encryption key, public encryption key).
 - Check, never verify: a reader checks a proof or a signature. The tooling keeps its own names
   (snarkjs's verifier, `verification-key.json`), and prose calls that part the proof check.
 - Never "account" for a person: a person has a seed and profiles. The word appears only in
@@ -69,7 +68,7 @@ What an app that holds keys should know: `keys/README.md`. Never copy it here.
   effect of a task.
 - Content shapes are never defined in this repo: what a listing, a review or a market holds is
   `foundationforest/markets`'s.
-- The repo is `keys/` (with its `proof/`), `verifiers/` (with its `proof/`), `hosts/`, `old/`
+- The repo is `keys/`, `verifiers/` (with its `proof/`), `hosts/`, `old/`
   (`keys/`), `proofs/` (`verification/`, `reports/`, `trust/`, `facts/`), `payments/` (`escrows/`,
   with its `solana/`), `README.md` and `LICENSE`, with `.github/`, `.claude/CLAUDE.md`, and the npm
   workspace's `package.json`, `package-lock.json` and `tsconfig.base.json`. The README is the
@@ -105,7 +104,7 @@ What an app that holds keys should know: `keys/README.md`. Never copy it here.
   `# skipped 0`. `npm ci` at the root installs every package, and `npm run build` there builds
   old/keys, keys, verifiers, hosts, proofs and payments/escrows/solana/client to their `dist/`, in
   that order, so each is built before a package that imports it. Then, in each package, `npm run
-  check` and `npm test`; in keys, verifiers and proofs, `npm run fetch` and `npm run compile` first.
+  check` and `npm test`; in verifiers and proofs, `npm run fetch` and `npm run compile` first.
 
 The slower check, the escrow's fuzzer, runs nightly in CI; `payments/escrows/solana/README.md` says
 how to run it.
