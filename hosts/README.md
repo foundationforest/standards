@@ -45,7 +45,8 @@ no registry. Anyone who knows it reads the folder, at the hosts its profile entr
 - An entry sits in the folder of the profile that wrote it, so the profile a review is about cannot
   erase it; the one who wrote it can.
 - A folder that takes part in no market needs no profile id: it is a main key and its access keys.
-  Anyone can keep one, all locked, say; the main way a folder is used is under a market's label.
+  Anyone can keep one; an app's Profiles folder ([keys](../keys/README.md#the-recipe)) is one, all
+  locked. Most folders sit under a market's label.
 
 ### Entries
 
@@ -103,8 +104,8 @@ clock never makes it lose.
 
 ### The profile entry
 
-The entry at `profile`, written by the main key only, describes the folder; it is the one body
-every host reads.
+The entry at `profile`, written by the main key only and never locked [`shape`], describes the
+folder; it is the one body every host reads.
 
 ```
 { "hosts": [<origin>, …], "label"?: <text>, "profileId"?: <profile id>,
@@ -210,9 +211,9 @@ Any entry but a delete MAY name files, beside its body in its text:
 
 - **A file's name** is what a stranger needs to fetch and check it: `sha256` of the bytes, in
   lowercase hex; `type`, `type/subtype` in lower case, at most 255 characters; and `size`, in bytes.
-  Each has exactly these three fields; any other is refused [`files`] (`fileOf`). They sit beside
-  the body, not in it, so the body is wholly the writer's, and a host reads one place whether the
-  entry is locked or not.
+  Each has exactly these three fields, and the list is never empty; anything else is refused
+  [`files`] (`fileOf`). They sit beside the body, not in it, so the body is wholly the writer's,
+  and a host reads one place whether the entry is locked or not.
 - **Upload.** The app writes the entry first, then uploads the bytes to each of the folder's hosts
   (`PUT /v1/files/<sha256>`, `upload`). A host takes them only while a current entry it holds names
   them, with that type and size, so a file needs no signed request of its own. It serves them only
@@ -248,7 +249,8 @@ defines two: the verification proof at `proof/verification/<key>`, one entry per
   `forest/profile/<label>`, and the folder id as the main key's fingerprint. So a proof copied to
   another folder fails there.
 - A changed profile id or label gains nothing: the main key is fixed, the main key proof must match
-  what the profile entry states, and an index holds an id to the first folder that proved it.
+  what the profile entry states, and an index is expected to hold an id to the first folder that
+  proved it.
 - A host checks no proof. A reader ignores a path under `proof/` it does not know.
 
 ### Conversations
@@ -508,7 +510,9 @@ Then the flag is up at the host's time, and the knock moves to the end of the fo
 1. Signed text, as Knocks and flags says, naming the request this path takes [`canonical`,
    `shape`, `version`, `key`, `time`].
 2. Dated within 600,000 ms of the host's clock, either way [`time`].
-3. The host holds the folder's profile entry [`elsewhere`].
+3. The host holds the folder's profile entry [`elsewhere`], even one that no longer names this
+   host, so someone whose profile entry has moved to another host can still read and clear what's
+   left here.
 4. It lists the key with `read-conversations`, and no `end` [`unlisted`].
 5. That key's full signature checks [`signature`].
 
