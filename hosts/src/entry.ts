@@ -1,7 +1,7 @@
 // An entry: one signed version of one path in one folder. On the wire it is three blocks, each its
 // length in 4 bytes, big-endian, and then its bytes:
 //
-//   the text            canonical JSON, UTF-8: { v, folder, path, time, key | main, body?, locked?, files? }
+//   the text            canonical JSON, UTF-8: { v, folder, path, time, key?, body?, locked?, files? }
 //   the locked bytes    empty unless the entry is locked
 //   the signature
 //
@@ -9,16 +9,16 @@
 // that. Raw bytes travel beside the text, never as text: turning them into text would add a third to
 // their size. The text stays readable as it is.
 //
-// The entry at `profile` is the main key's, signed with keys' signMain, and names the main key's
-// public key in `main`, so a reader checks it, and a delete there, with nothing else: the key's
-// fingerprint is the folder id. Every other entry is an access key's, signed with keys' sign, and
-// names the key by its id in `key`; its public keys are in the folder's profile entry, so whether it
-// counts, and its signature, are checked against that (view.ts). An entry says what it is by its own
-// fields, `folder` and `path`, so its signature is never something else's.
+// The entry at `profile` is the main key's, signed with keys' signMain, so a reader checks it, and a
+// delete there, with nothing else: the folder id is the main key's public key. Every other entry is
+// an access key's, signed with keys' sign, and names the key by its id in `key`; its public keys are
+// in the folder's profile entry, so whether it counts, and its signature, are checked against that
+// (view.ts). An entry says what it is by its own fields, `folder` and `path`, so its signature is
+// never something else's.
 
 import { sha256 } from '@noble/hashes/sha2.js'
-import { MAIN_PUBLIC_KEY_LENGTH, check, checkMain, fingerprintOf, sign, signMain, type AccessKey, type MainKey } from '@foundationforest/keys'
-import { b64u, base58, concat, fromUtf8, hex, idBytesOf, bytesOf, u32, utf8 } from './bytes.ts'
+import { MAIN_PUBLIC_KEY_LENGTH, check, checkMain, sign, signMain, type AccessKey, type MainKey } from '@foundationforest/keys'
+import { base58, concat, fromUtf8, hex, idBytesOf, u32, utf8 } from './bytes.ts'
 import { type Json, canonical, checkValue, parseCanonical } from './canonical.ts'
 import { fail } from './fail.ts'
 import { type FileName, checkFiles } from './files.ts'
@@ -40,15 +40,13 @@ export type Body = { [key: string]: Json }
 /** An entry's text, as fields. */
 export type Fields = {
   v: 1
-  /** The folder id: the main key's fingerprint, in base58. */
+  /** The folder id: the main key's public key, 32 bytes in base58. */
   folder: string
   path: string
   /** Whole milliseconds since 1970, the writer's. */
   time: number
   /** The id of the access key that signed: every entry's but the profile entry's. */
   key?: string
-  /** The main key's public key, 64 bytes in base64url: the profile entry's only. */
-  main?: string
   /** The body; none is a delete, unless the entry is locked. */
   body?: Body
   /** A locked entry's: the count of the folder key it is locked with. */
@@ -88,12 +86,13 @@ export function checkPath(path: unknown): asserts path is string {
   if (path.split('/')[0] === PROFILE_PATH && path !== PROFILE_PATH) fail('path', 'profile is a single path')
 }
 
-/** The folder id of a main key: its fingerprint in base58. */
+/** The folder id of a main key: its public key in base58. */
 export function folderIdOf(mainPublicKey: Uint8Array): string {
-  return base58.encode(fingerprintOf(mainPublicKey))
+  if (!(mainPublicKey instanceof Uint8Array) || mainPublicKey.length !== MAIN_PUBLIC_KEY_LENGTH) throw new RangeError(`a main key's public key is ${MAIN_PUBLIC_KEY_LENGTH} bytes`)
+  return base58.encode(mainPublicKey)
 }
 
-const FIELDS = new Set(['v', 'folder', 'path', 'time', 'key', 'main', 'body', 'locked', 'files'])
+const FIELDS = new Set(['v', 'folder', 'path', 'time', 'key', 'body', 'locked', 'files'])
 const isObject = (v: unknown): v is { [key: string]: unknown } => v !== null && typeof v === 'object' && !Array.isArray(v)
 
 /** Every rule of an entry's text. Throws HostError. */
@@ -101,18 +100,13 @@ export function checkFields(value: unknown): asserts value is Fields {
   if (!isObject(value)) fail('shape', 'an entry is an object')
   for (const key of Object.keys(value)) if (!FIELDS.has(key)) fail('shape', `unknown field ${key}`)
   if (value.v !== VERSION) fail('version', 'v must be 1')
-  const folder = idBytesOf(value.folder)
-  if (!folder) fail('shape', 'folder is a folder id: 32 bytes in base58')
+  if (!idBytesOf(value.folder)) fail('shape', 'folder is a folder id: 32 bytes in base58')
   checkPath(value.path)
   if (!Number.isSafeInteger(value.time) || (value.time as number) < 0) fail('time', 'time is whole milliseconds since 1970')
   if (value.path === PROFILE_PATH) {
     if ('key' in value) fail('unlisted', 'no access key writes the profile entry')
-    const main = bytesOf(value.main, MAIN_PUBLIC_KEY_LENGTH)
-    if (!main) fail('key', "main is the main key's public key: 64 bytes in base64url")
-    if (!fingerprintOf(main).every((b, i) => b === folder[i])) fail('key', "the main key's fingerprint is not the folder id")
     if ('locked' in value) fail('shape', 'the profile entry is never locked')
   } else {
-    if ('main' in value) fail('key', 'the main key signs only the profile entry')
     if (typeof value.key !== 'string' || !KEY_ID.test(value.key)) fail('key', "key is an access key's id: 32 lower-case hex characters")
   }
   if ('body' in value) {
@@ -155,7 +149,7 @@ export function entry(writer: Writer, path: string, body: Body | null, time: num
 
 /** The profile entry, signed by the main key: a body, or null to delete the folder. */
 export function profileEntry(main: Pick<MainKey, 'publicKey' | 'secretKey'>, body: Body | ProfileBody | null, time: number, files?: FileName[]): Entry {
-  const fields: Fields = { v: VERSION, folder: folderIdOf(main.publicKey), path: PROFILE_PATH, time, main: b64u.encode(main.publicKey), ...(body !== null && { body: body as Body }), ...(files && { files }) }
+  const fields: Fields = { v: VERSION, folder: folderIdOf(main.publicKey), path: PROFILE_PATH, time, ...(body !== null && { body: body as Body }), ...(files && { files }) }
   return signEntry(fields, new Uint8Array(0), (bytes) => signMain(main, bytes))
 }
 
@@ -170,9 +164,9 @@ export function isNewer(a: Entry, b: Entry): boolean {
   return a.id > b.id
 }
 
-/** Did the main key the profile entry names sign it? */
+/** Did the folder's main key, its public key the folder id, sign the profile entry? */
 export function checkProfileSignature(e: Entry): boolean {
-  const main = bytesOf(e.fields.main, MAIN_PUBLIC_KEY_LENGTH)
+  const main = idBytesOf(e.fields.folder)
   return e.fields.path === PROFILE_PATH && main !== null && checkMain(main, e.signed, e.signature)
 }
 

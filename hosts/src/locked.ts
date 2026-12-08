@@ -1,8 +1,8 @@
 // Locked entries: an entry whose body only the folder's own keys open. Its text says which folder
 // key locked it, `locked: <count>`, and names its files as locked files (files.ts); its locked
 // bytes, beside the text, are lockWith(folder key, canonical text of { body, files? }), where
-// `files` names the same files with their real types and keys. The full signature covers the text
-// and the locked bytes, outside the lock, so a host checks it and a reader knows who wrote it
+// `files` names the same files with their real types and keys. The access key's signature covers the
+// text and the locked bytes, outside the lock, so a host checks it and a reader knows who wrote it
 // before opening anything.
 //
 // Anyone sees that the entry exists, its path, its time, its size, and the size of its files. A

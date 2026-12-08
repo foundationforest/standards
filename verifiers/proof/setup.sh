@@ -7,7 +7,7 @@
 #   npm ci && verifiers/proof/setup.sh verification    # circom 2.2.3 on PATH, or in CIRCOM
 #   npm ci && verifiers/proof/setup.sh facts
 #
-# Phase 1 is public: PSE's Perpetual Powers of Tau, pinned by SHA-256, the same file as keys/'s.
+# Phase 1 is public: PSE's Perpetual Powers of Tau, pinned by SHA-256.
 # Phase 2 is one contribution: 64 random bytes drawn inside Node, never on a command line, to which
 # snarkjs adds 64 more of its own. The script writes in proof/<circuit>/setup/ the proving key, the
 # witness generator and verification-key.json, all committed, and setup.json, which pins every file

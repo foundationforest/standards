@@ -1,14 +1,15 @@
 // Trying hard to break each promise. Every test names the promise and says what was tried; a test
 // that shows an attack succeeding says so in its name (FINDING), and README.md lists it as a limit.
-// Other attack tests live next to the code they attack: host.test.ts, view.test.ts, locked.test.ts,
-// proofs.test.ts.
+// Other attack tests live next to the code they attack: host.test.ts, view.test.ts, locked.test.ts.
 
 import assert from 'node:assert/strict'
 import { after, before, describe, test } from 'node:test'
+import { ed25519 } from '@noble/curves/ed25519.js'
+import { sha512 } from '@noble/hashes/sha2.js'
 import { accessKey, check, folderKey, mainKey } from '@foundationforest/keys'
 import { b64u, concat, hex } from '../src/bytes.ts'
 import { readFolder, write } from '../src/client.ts'
-import { type Entry, type Fields, entry, folderIdOf, profileEntry, readEntry, signEntry } from '../src/entry.ts'
+import { type Entry, type Fields, checkProfileSignature, entry, folderIdOf, profileEntry, readEntry, signEntry } from '../src/entry.ts'
 import { endKey, giveNotes } from '../src/notes.ts'
 import { viewFolder } from '../src/view.ts'
 import { FOLDER, HOST, LAPTOP, MINUTE, OTHER_FOLDER, PHONE, SEED, T0, asPhone, laptop, listed, listingBody, main, other, phone, profile, profileBody } from './fixtures.ts'
@@ -26,21 +27,18 @@ const code = (f: () => unknown) => {
 const p0 = profile(profileBody('calculus', { keys: [listed(['read', 'write'])], extra: { folderKey: 1 } }), T0)
 const listing = entry(asPhone, 'listing/maths', listingBody('30'), T0)
 
-// The P-384 group's order, and the ECDSA part of a full signature in DER read and written by hand.
-const P384_N = 0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973n
-const ML_DSA_87_SIGNATURE = 4627
-function otherSpelling(signature: Uint8Array): Uint8Array {
-  const der = signature.subarray(ML_DSA_87_SIGNATURE)
-  const int = (at: number) => ({ value: BigInt('0x' + hex.encode(der.subarray(at + 2, at + 2 + der[at + 1]!))), end: at + 2 + der[at + 1]! })
-  const r = int(2)
-  const s = int(r.end)
-  const enc = (n: bigint) => {
-    let bytes = hex.decode(n.toString(16).padStart(Math.ceil(n.toString(16).length / 2) * 2, '0'))
-    if (bytes[0]! & 0x80) bytes = concat(Uint8Array.of(0), bytes)
-    return concat(Uint8Array.of(2, bytes.length), bytes)
-  }
-  const body = concat(enc(r.value), enc(P384_N - s.value))
-  return concat(signature.subarray(0, ML_DSA_87_SIGNATURE), Uint8Array.of(0x30, body.length), body)
+// Ed25519's group order, and another signature by a key for the same bytes: RFC 8032's signing with
+// a random nonce in place of the hashed one. Anyone with the key can make it, and it checks.
+const L = 2n ** 252n + 27742317777372353535851937790883648493n
+const littleEndian = (bytes: Uint8Array) => bytes.reduceRight((n, b) => (n << 8n) | BigInt(b), 0n)
+function signAgain(secret: Uint8Array, message: Uint8Array): Uint8Array {
+  const { scalar, pointBytes } = ed25519.utils.getExtendedPublicKey(secret)
+  const r = littleEndian(crypto.getRandomValues(new Uint8Array(64))) % L
+  const R = ed25519.Point.BASE.multiply(r).toBytes()
+  const k = littleEndian(sha512(concat(R, pointBytes, message))) % L
+  const S = new Uint8Array(32)
+  for (let i = 0, n = (r + k * scalar) % L; i < 32; i++, n >>= 8n) S[i] = Number(n & 0xffn)
+  return concat(R, S)
 }
 
 describe('nobody forges; a signature means one thing everywhere', () => {
@@ -50,27 +48,28 @@ describe('nobody forges; a signature means one thing everywhere', () => {
     const moved = (change: Partial<Fields>) => signEntry({ ...listing.fields, ...change }, new Uint8Array(0), () => listing.signature)
     for (const change of [{ path: 'listing/physics' }, { time: T0 + 1 }]) assert.deepEqual(await give(h, moved(change)), ['signature'], JSON.stringify(change))
     assert.equal(viewFolder(OTHER_FOLDER, [moved({ folder: OTHER_FOLDER })], T0).current.size, 0)
-    // The profile entry's main signature is no use for another folder: its text names this folder and this main key.
-    assert.equal(code(() => signEntry({ ...p0.fields, folder: OTHER_FOLDER }, new Uint8Array(0), () => p0.signature)), 'key')
+    // The profile entry's main signature is no use for another folder: its text names this folder, which is this main key.
+    const elsewhere = signEntry({ ...p0.fields, folder: OTHER_FOLDER }, new Uint8Array(0), () => p0.signature)
+    assert.equal(checkProfileSignature(elsewhere), false)
+    assert.equal(viewFolder(OTHER_FOLDER, [elsewhere], T0).profile, null)
   })
 
-  test("a second spelling of the full signature's ECDSA part checks, and is the same entry: the id is what was signed", async () => {
+  test('a second signature by the same key, with another nonce, checks, and is the same entry: the id is what was signed', async () => {
     const h = new TestHost({ now: () => T0 + MINUTE, origin: HOST })
     await taken(h, p0, listing)
-    const respelled = signEntry(listing.fields, new Uint8Array(0), () => otherSpelling(listing.signature))
-    assert.notDeepEqual(respelled.signature, listing.signature)
-    assert.equal(check(phone.signing, listing.signed, respelled.signature), true)
-    assert.equal(respelled.id, listing.id)
-    assert.equal((await h.accept(respelled.bytes))[0]!.message, 'already here')
-    assert.equal(viewFolder(FOLDER, [p0, listing, respelled], T0).current.size, 2)
+    const again = signEntry(listing.fields, new Uint8Array(0), () => signAgain(phone.private.signing, listing.signed))
+    assert.notDeepEqual(again.signature, listing.signature)
+    assert.equal(check(phone.signing, listing.signed, again.signature), true)
+    assert.equal(again.id, listing.id)
+    assert.equal((await h.accept(again.bytes))[0]!.message, 'already here')
+    assert.equal(viewFolder(FOLDER, [p0, listing, again], T0).current.size, 2)
   })
 })
 
 describe('a key that is not the main key, nor the key named', () => {
-  test("another person's main key signs nothing for this folder: naming its own key, its fingerprint is not the folder id; naming this one, its signature fails", async () => {
+  test("another person's main key signs nothing for this folder: the folder id is the main key, so its signature fails here", async () => {
     const h = new TestHost({ now: () => T0 + MINUTE, origin: HOST })
-    const own: Fields = { ...p0.fields, main: b64u.encode(other.publicKey) }
-    assert.equal(code(() => signEntry(own, new Uint8Array(0), () => new Uint8Array(1))), 'key')
+    assert.notEqual(profileEntry(other, profileBody('own'), T0 + 1).fields.folder, FOLDER, 'its own profile entry names its own folder')
     const forged = profileEntry({ publicKey: main.publicKey, secretKey: other.secretKey }, profileBody('forged', { hosts: ['https://elsewhere.example'] }), T0 + 1)
     await taken(h, p0)
     assert.deepEqual(await give(h, forged), ['signature'])
@@ -78,9 +77,9 @@ describe('a key that is not the main key, nor the key named', () => {
   })
 
   test('an access key never writes the profile entry, so it never lists itself, adds a host or raises its rights; the main key signs only the profile entry', () => {
-    const { main: _, ...access } = p0.fields
-    assert.equal(code(() => signEntry({ ...access, key: PHONE }, new Uint8Array(0), () => new Uint8Array(1))), 'unlisted')
-    assert.equal(code(() => signEntry({ ...listing.fields, key: undefined, main: b64u.encode(main.publicKey) } as Fields, new Uint8Array(0), () => new Uint8Array(1))), 'key')
+    assert.equal(code(() => signEntry({ ...p0.fields, key: PHONE }, new Uint8Array(0), () => new Uint8Array(1))), 'unlisted')
+    const { key: _, ...unkeyed } = listing.fields
+    assert.equal(code(() => signEntry(unkeyed as Fields, new Uint8Array(0), () => new Uint8Array(1))), 'key')
   })
 })
 
@@ -119,7 +118,7 @@ describe('two profiles of one person', () => {
     const student = await mainKey(SEED, 'tutoring/student')
     const studentPhone = await accessKey(student.secret, PHONE)
     assert.notEqual(folderIdOf(student.publicKey), FOLDER)
-    for (const k of ['signing', 'small', 'encryption'] as const) assert.notDeepEqual(studentPhone[k], phone[k])
+    for (const k of ['signing', 'encryption'] as const) assert.notDeepEqual(studentPhone[k], phone[k])
   })
 })
 

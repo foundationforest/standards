@@ -8,7 +8,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { folderKey, knockKey, lock, lockWith, sign, signSmall } from '@foundationforest/keys'
+import { folderKey, knockKey, lock, lockWith, sign } from '@foundationforest/keys'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { b64u, concat, hex, u32, utf8 } from '../src/bytes.ts'
 import { canonical } from '../src/canonical.ts'
@@ -43,13 +43,13 @@ async function randomParts(message: Signed, knocked: string): Promise<RandomPart
 }
 
 /**
- * What the item and the knock lock: a message from the phone, signed text with a small signature, and
+ * What the item and the knock lock: a message from the phone, signed text with its signature, and
  * the knock it leaves at tutoring/tutor's own folder, canonical text with no signature.
  */
 async function conversationTexts() {
   const address = await addressOf(CONVERSATION_KEY)
   const knockId = await knockIdOf(CONVERSATION_KEY, FOLDER)
-  const message = signText({ v: 1, address, folder: FOLDER, key: PHONE, time: TIME, body: { text: 'see you at 5' } }, (bytes) => signSmall(phone, bytes))
+  const message = signText({ v: 1, address, folder: FOLDER, key: PHONE, time: TIME, body: { text: 'see you at 5' } }, (bytes) => sign(phone, bytes))
   const knocked = canonical({ v: 1, host: CONVERSATION_HOST, conversationKey: b64u.encode(CONVERSATION_KEY) })
   return { address, knockId, message, knocked }
 }

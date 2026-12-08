@@ -54,7 +54,7 @@ export function checkEntryIn(e: Entry, here: Pick<Here, 'now' | 'origin' | 'prof
   const { folder, path } = e.fields
   const profile = here.profile(folder)
   if (path === PROFILE_PATH) {
-    if (!checkProfileSignature(e)) return refuse('signature', 'the main key it names did not sign it')
+    if (!checkProfileSignature(e)) return refuse('signature', "the folder's main key did not sign it")
     if (profile) {
       if (!isNewer(e, profile)) return refuse('older', 'a newer profile entry is already here')
       try {
@@ -114,7 +114,7 @@ export function checkKnocksRequest(bytes: Uint8Array, request: 'list' | 'remove'
   try {
     signed = check(bytesOf(key.signing)!, r.signed, r.signature)
   } catch {
-    // Not a full signature.
+    // Not a signature that key could check: refused below.
   }
   if (!signed) return { ok: false, error: 'signature', message: 'the key it names did not sign it' }
   return r

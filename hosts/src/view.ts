@@ -4,8 +4,8 @@
 //
 // Rules:
 //   1. Entries dated more than MAX_FUTURE_MS ahead of the reader's clock are held back.
-//   2. The current profile entry is the newest at `profile` signed by the main key whose
-//      fingerprint is the folder id.
+//   2. The current profile entry is the newest at `profile` signed by the main key whose public
+//      key is the folder id.
 //   3. Any other entry counts when an access key the current profile entry lists with `write`
 //      signed it and, if the key ended, it is dated at or before the end.
 //   4. At each path, the newest entry that counts is current.
@@ -39,7 +39,7 @@ export type View = {
 const mainChecked = new WeakMap<Entry, boolean>()
 const accessChecked = new WeakMap<Entry, Map<string, boolean>>()
 
-/** Whether the main key a profile entry names signed it, checked once per entry object. */
+/** Whether the folder's main key signed a profile entry, checked once per entry object. */
 export function mainSigned(e: Entry): boolean {
   let ok = mainChecked.get(e)
   if (ok === undefined) mainChecked.set(e, (ok = checkProfileSignature(e)))

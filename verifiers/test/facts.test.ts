@@ -1,6 +1,6 @@
 // The facts proof, end to end: two facts from the facts list beside keys/'s test person's
 // signature, shown from their profile tutoring/tutor to one reader at one time, checked with the
-// proof number the sender's folder shows; and every way a proof must fail.
+// profile id the sender's folder states; and every way a proof must fail.
 
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
@@ -10,7 +10,8 @@ import { secretNumber } from '../src/verification.ts'
 import { factsInput } from '../src/facts.ts'
 import { textNumber } from '../src/list.ts'
 import { FACTS_VERSION, checkFactsProof, factsProof, madeForOf, type FactsProofBody } from '../src/index.ts'
-import { FACTS, LABEL, LIST, NO_WITNESS, OTHER_LABEL, PROOF_NUMBER, SEED, SIGNATURE, THEIR_SEED, THEIR_SIGNATURE, T0, folderOf, stopCurve, verifier } from './fixtures.ts'
+import { profileId } from '@foundationforest/keys'
+import { FACTS, LABEL, LIST, NO_WITNESS, OTHER_LABEL, PROFILE_ID, PROFILE_NUMBER, SEED, SIGNATURE, THEIR_SEED, THEIR_SIGNATURE, T0, folderOf, stopCurve, verifier } from './fixtures.ts'
 
 after(stopCurve)
 
@@ -18,13 +19,13 @@ const READER = 'the reader, as it knows itself'
 const SHOW = [LIST[0]!, LIST[1]!].map(({ name, value }) => ({ name, value }))
 const made = await factsProof({ seed: SEED, signature: SIGNATURE, label: LABEL, show: SHOW, time: T0, to: READER, artifacts: FACTS })
 const { shown } = await (await folderOf(SEED, LABEL)).read()
-const good = { body: made, proofNumber: shown.proofNumber, label: shown.label, to: READER, oldest: T0 - 600_000 }
+const good = { body: made, profileId: shown.profileId, label: shown.label, to: READER, oldest: T0 - 600_000 }
 const inner = made.factsProof
 const withProof = (changed: Partial<FactsProofBody['factsProof']>): FactsProofBody => ({ factsProof: { ...inner, ...changed } })
 
 /** The circuit's input, straight through snarkjs, past every check the library makes first. */
 const inputOf = async (show = SHOW, seed = SEED, signature = SIGNATURE) =>
-  factsInput(await secretNumber(seed), readFields(signature, true), { label: LABEL, number: PROOF_NUMBER, show, time: T0, to: READER }).input as Record<string, unknown> & { shown: bigint[][]; match: bigint }
+  factsInput(await secretNumber(seed), readFields(signature, true), { label: LABEL, number: PROFILE_NUMBER, show, time: T0, to: READER }).input as Record<string, unknown> & { shown: bigint[][]; match: bigint }
 const prove = (input: Record<string, unknown>) => groth16.fullProve(input, FACTS.wasm, FACTS.zkey)
 
 test('a facts proof shows the facts asked for, for the reader and the time it was made for, and holds', async () => {
@@ -36,14 +37,14 @@ test('a facts proof shows the facts asked for, for the reader and the time it wa
   assert.deepEqual(await checkFactsProof(good), inner)
   // It names no folder or profile, and nothing of the facts it does not show.
   const text = JSON.stringify(made)
-  for (const hidden of [String(PROOF_NUMBER), LABEL, LIST[2]!.value, ...LIST.map((f) => f.salt)]) assert.ok(!text.includes(hidden), hidden)
+  for (const hidden of [PROFILE_ID, String(PROFILE_NUMBER), LABEL, LIST[2]!.value, ...LIST.map((f) => f.salt)]) assert.ok(!text.includes(hidden), hidden)
 })
 
 test('the match number is the same for one signature, one profile and one made for, and differs for any other', async () => {
   const again = await factsProof({ seed: SEED, signature: SIGNATURE, label: LABEL, show: [SHOW[1]!], time: T0, to: READER, artifacts: FACTS })
   assert.equal(again.factsProof.match, inner.match, 'other facts, the same match number')
   assert.notEqual(again.factsProof.proof, inner.proof)
-  const other = async (label: string, time: number, to: string) => (await factsInput(await secretNumber(SEED), readFields(SIGNATURE, true), { label, number: PROOF_NUMBER, show: SHOW, time, to })).input.match
+  const other = async (label: string, time: number, to: string) => (await factsInput(await secretNumber(SEED), readFields(SIGNATURE, true), { label, number: PROFILE_NUMBER, show: SHOW, time, to })).input.match
   assert.notEqual(await other(OTHER_LABEL, T0, READER), BigInt(inner.match), 'another profile')
   assert.notEqual(await other(LABEL, T0 + 1, READER), BigInt(inner.match), 'another time')
   assert.notEqual(await other(LABEL, T0, 'someone else'), BigInt(inner.match), 'another reader')
@@ -73,7 +74,7 @@ test('it fails for a fact the list does not hold, or a changed fact', async () =
 
 test('it fails for another profile, or another proof secret', async () => {
   assert.equal(await checkFactsProof({ ...good, label: OTHER_LABEL }), null, 'another label')
-  assert.equal(await checkFactsProof({ ...good, proofNumber: PROOF_NUMBER + 1n }), null, 'another proof number')
+  assert.equal(await checkFactsProof({ ...good, profileId: await profileId(SEED, OTHER_LABEL) }), null, 'another profile id')
   await assert.rejects(factsProof({ seed: THEIR_SEED, signature: SIGNATURE, label: LABEL, show: SHOW, time: T0, to: READER, artifacts: FACTS }), /not for this proof secret/)
   await assert.rejects(prove(await inputOf(SHOW, THEIR_SEED, SIGNATURE)), NO_WITNESS)
   const theirs = await factsProof({ seed: THEIR_SEED, signature: THEIR_SIGNATURE, label: LABEL, show: SHOW, time: T0, to: READER, artifacts: FACTS })

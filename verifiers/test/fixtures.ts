@@ -5,15 +5,14 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { accessKey, mainKey, mainKeyProof, profileId, proofNumber, verifierNumber } from '@foundationforest/keys'
-import { type Entry, entry, folderIdOf, listKey, profileEntry, profileOf, viewFolder, type Body } from '@foundationforest/hosts'
+import { accessKey, mainKey, profileId, profileIdNumber, verifierNumber } from '@foundationforest/keys'
+import { type Entry, folderIdOf, listKey, profileEntry, viewFolder, type Body } from '@foundationforest/hosts'
 import { type Fact, type VerifierSignature, factsNumber, signPerson, verifierKey } from '../src/index.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const setup = (name: string) => ({ wasm: join(here, `../proof/${name}/setup/${name}.wasm`), zkey: join(here, `../proof/${name}/setup/${name}.zkey`) })
 export const VERIFICATION = setup('verification')
 export const FACTS = setup('facts')
-const MAIN_KEY = { wasm: join(here, '../../keys/proof/setup/main-key.wasm'), zkey: join(here, '../../keys/proof/setup/main-key.zkey') }
 
 /** keys/'s pinned vectors: its test seed, its profiles and its two verifier names. */
 export const KEYS = JSON.parse(readFileSync(join(here, '../../keys/test/vectors.json'), 'utf8'))
@@ -45,25 +44,26 @@ export const signFor = async (seed: Uint8Array, key = verifier, name = NAME): Pr
 export const SIGNATURE = await signFor(SEED)
 export const THEIR_SIGNATURE = await signFor(THEIR_SEED)
 
-export const PROOF_NUMBER = await proofNumber(SEED, LABEL)
+export const PROFILE_ID = await profileId(SEED, LABEL)
+/** The profile id as the number a proof takes. */
+export const PROFILE_NUMBER = profileIdNumber(PROFILE_ID)
 
 export const T0 = Date.UTC(2026, 11, 7, 12, 0, 0)
 const HOST = 'https://host-a.example'
 
-/** A profile's folder: its profile entry, stating its label and profile id, and its main key proof; its writer for other entries. */
-export async function folderOf(seed: Uint8Array, label: string) {
+/** A profile's folder: its profile entry, stating its label and a profile id, its own unless given; its writer for other entries. */
+export async function folderOf(seed: Uint8Array, label: string, stated?: string) {
   const main = await mainKey(seed, label)
   const folder = folderIdOf(main.publicKey)
   const id = '000102030405060708090a0b0c0d0e0f'
   const key = await accessKey(main.secret, id)
-  const proof = await mainKeyProof(seed, label, main.publicKey, MAIN_KEY)
-  const profile = profileEntry(main, { hosts: [HOST], label, profileId: await profileId(seed, label), keys: [listKey(key, id, ['write']) as unknown as Body] }, T0)
+  const profile = profileEntry(main, { hosts: [HOST], label, profileId: stated ?? (await profileId(seed, label)), keys: [listKey(key, id, ['write']) as unknown as Body] }, T0)
   const writer = { folder, id, key }
-  const proofEntry = entry(writer, 'proof/main-key', { proof: base64url(proof.proof), proofNumber: proof.proofNumber.toString() }, T0)
-  /** The folder as a reader sees it, holding these entries too, and what profile it shows. */
+  /** The folder as a reader sees it, holding these entries too, and the profile id and label its profile entry states. */
   const read = async (...more: Entry[]) => {
-    const view = viewFolder(folder, [profile, proofEntry, ...more], T0)
-    return { view, shown: (await profileOf(view))! }
+    const view = viewFolder(folder, [profile, ...more], T0)
+    const body = view.profile!.fields.body!
+    return { view, shown: { profileId: body.profileId as string, label: body.label as string } }
   }
   return { main, folder, writer, read }
 }

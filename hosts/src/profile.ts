@@ -4,17 +4,17 @@
 //   { hosts, label?, profileId?, knock?, folderKey?, start?, keys? }
 //
 // `hosts` says where the folder lives. `label` and `profileId` are for markets: the profile the
-// folder is (its proof is the entry at `proof/main-key`, proofs.ts). `knock` is the folder's knock
-// key: its count, and its public encryption key while it takes knocks. `folderKey` is the count of the folder
+// folder says it is. `knock` is the folder's knock key: its count, and its public encryption key
+// while it takes knocks. `folderKey` is the count of the folder
 // key locked entries are locked with now. `start` is when the folder started again: nothing dated
-// before it counts. `keys` lists the access keys, each with its three public keys, its rights, its
+// before it counts. `keys` lists the access keys, each with its two public keys, its rights, its
 // end once it ended, and its note. A market adds its own fields beside these.
 //
 // Updates only go one way (checkUpdate), so two profile entries made apart always merge into one
 // every host takes (notes.ts).
 
-import { ENCRYPTION_KEY_LENGTH, SIGNING_KEY_LENGTH, SMALL_KEY_LENGTH } from '@foundationforest/keys'
-import { bytesOf, idBytesOf } from './bytes.ts'
+import { ENCRYPTION_KEY_LENGTH, SIGNING_KEY_LENGTH, profileIdNumber } from '@foundationforest/keys'
+import { bytesOf } from './bytes.ts'
 import type { Body, Entry } from './entry.ts'
 import { fail } from './fail.ts'
 
@@ -25,23 +25,30 @@ export const RIGHTS = ['read', 'write', 'read-conversations', 'write-conversatio
 export type Right = (typeof RIGHTS)[number]
 
 /**
- * An access key as a profile entry lists it: its id; its public signing, small and encryption keys
- * in base64url; its note, locked to its encryption key alone; its rights; and `end`, whole ms since
- * 1970, once it ended. An ended key keeps its signing and small keys; its encryption key and note
- * may go.
+ * An access key as a profile entry lists it: its id; its public signing and encryption keys in
+ * base64url; its note, locked to its encryption key alone; its rights; and `end`, whole ms since
+ * 1970, once it ended. An ended key keeps its signing key; its encryption key and note may go.
  */
-export type ListedKey = { id: string; signing: string; small: string; encryption?: string; note?: string; rights: string[]; end?: number }
+export type ListedKey = { id: string; signing: string; encryption?: string; note?: string; rights: string[]; end?: number }
 /** The knock key: its count, and its public encryption key while the folder takes knocks. */
 export type ListedKnock = { count: number; key?: string }
 /** A profile entry's body as an app writes it: the standard's fields, and a market's beside them. */
 export type ProfileBody = { hosts: string[]; label?: string; profileId?: string; knock?: ListedKnock; folderKey?: number; start?: number; keys?: ListedKey[]; [field: string]: unknown }
 
 const KEY_ID = /^[0-9a-f]{32}$/
-const KEY_FIELDS = new Set(['id', 'signing', 'small', 'encryption', 'note', 'rights', 'end'])
+const KEY_FIELDS = new Set(['id', 'signing', 'encryption', 'note', 'rights', 'end'])
 const KNOCK_FIELDS = new Set(['count', 'key'])
 const isObject = (v: unknown): v is { [key: string]: unknown } => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 1
 const isTime = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
+const isProfileId = (v: unknown): boolean => {
+  try {
+    profileIdNumber(v as string)
+    return true
+  } catch {
+    return false
+  }
+}
 
 /** Whether a URL is https, or http on loopback, for tests: what a host's origin is, and every hop of a file read. */
 export function isHttpsOrLoopback(u: URL): boolean {
@@ -72,11 +79,11 @@ export function checkProfileBody(body: Body, time: number): void {
   for (const url of hosts) if (typeof url !== 'string' || normalizeOrigin(url) !== url) fail('profile', 'each host is an origin, https (http only on loopback)')
   if (new Set(hosts).size !== hosts.length) fail('profile', 'hosts repeat')
   if ('label' in body && typeof body.label !== 'string') fail('profile', 'label is text')
-  if ('profileId' in body && !idBytesOf(body.profileId)) fail('profile', 'profileId is a profile id: 32 bytes in base58')
+  if ('profileId' in body && !isProfileId(body.profileId)) fail('profile', 'profileId is a profile id: 32 bytes in base58, a number below BN254_R')
   if ('knock' in body) {
     const knock = body.knock
     if (!isObject(knock) || Object.keys(knock).some((f) => !KNOCK_FIELDS.has(f)) || !isCount(knock.count)) fail('profile', 'knock is { count, key? }, the count a whole number from 1')
-    if ('key' in knock && !bytesOf(knock.key, ENCRYPTION_KEY_LENGTH)) fail('profile', "knock's key is a knock key's public encryption key, 1,665 bytes in base64url")
+    if ('key' in knock && !bytesOf(knock.key, ENCRYPTION_KEY_LENGTH)) fail('profile', "knock's key is a knock key's public encryption key, 1,216 bytes in base64url")
   }
   if ('folderKey' in body && !isCount(body.folderKey)) fail('profile', "folderKey is a folder key's count: a whole number from 1")
   if ('start' in body && (!isTime(body.start) || body.start > time)) fail('profile', "start is whole milliseconds since 1970, no later than the entry's time")
@@ -88,9 +95,8 @@ export function checkProfileBody(body: Body, time: number): void {
     if (typeof item.id !== 'string' || !KEY_ID.test(item.id)) fail('profile', "a listed key's id is 32 lower-case hex characters")
     if (seen.has(item.id)) fail('profile', 'a key is listed once')
     seen.add(item.id)
-    if (!bytesOf(item.signing, SIGNING_KEY_LENGTH)) fail('profile', 'signing is a public signing key, 2,689 bytes in base64url')
-    if (!bytesOf(item.small, SMALL_KEY_LENGTH)) fail('profile', 'small is a public small key, 97 bytes in base64url')
-    if ('encryption' in item && !bytesOf(item.encryption, ENCRYPTION_KEY_LENGTH)) fail('profile', 'encryption is a public encryption key, 1,665 bytes in base64url')
+    if (!bytesOf(item.signing, SIGNING_KEY_LENGTH)) fail('profile', 'signing is a public signing key, 32 bytes in base64url')
+    if ('encryption' in item && !bytesOf(item.encryption, ENCRYPTION_KEY_LENGTH)) fail('profile', 'encryption is a public encryption key, 1,216 bytes in base64url')
     if ('note' in item && (typeof item.note !== 'string' || !bytesOf(item.note))) fail('profile', 'a note is bytes in base64url')
     if (!Array.isArray(item.rights) || item.rights.some((r) => typeof r !== 'string')) fail('profile', 'rights is a list of text')
     if ('end' in item && (!isTime(item.end) || item.end > time)) fail('profile', "end is whole milliseconds since 1970, no later than the entry's time")
@@ -138,7 +144,7 @@ export function knockOf(body: Body | undefined): ListedKnock | null {
  * Whether `next` may follow `held` at `profile` on a host that holds `held`. Throws HostError
  * `backward` where it would go back:
  *
- * - every key `held` lists, `next` lists with the same signing and small keys, and every right it had;
+ * - every key `held` lists, `next` lists with the same signing key, and every right it had;
  * - a key `held` ended, `next` ends no later;
  * - `start`, `folderKey` and the knock key's count are each the same or higher;
  * - after a delete, the next profile entry starts after the delete's time.
@@ -158,7 +164,7 @@ export function checkUpdate(held: Entry, next: Entry): void {
   for (const [id, old] of listed(was)) {
     const key = keys.get(id)
     if (!key) fail('backward', `key ${id} is no longer listed: end it instead`)
-    if (key.signing !== old.signing || key.small !== old.small) fail('backward', `key ${id} changed its keys`)
+    if (key.signing !== old.signing) fail('backward', `key ${id} changed its signing key`)
     const rights = new Set(key.rights as string[])
     if ((old.rights as string[]).some((r) => !rights.has(r))) fail('backward', `key ${id} lost a right: rights are only added`)
     if ('end' in old && !((key.end as number | undefined) !== undefined && (key.end as number) <= (old.end as number))) fail('backward', `key ${id} ended: it stays ended, at the same time or earlier`)

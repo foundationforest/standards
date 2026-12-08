@@ -2,7 +2,7 @@
   "name": "@foundationforest/hosts",
   "version": "0.0.0",
   "private": true,
-  "description": "Forest hosts: folders on open hosts, each at its main key, and conversations between them. Entries and their framing, the profile entry with its access keys, rights and notes, one-way updates that always merge, which entry counts, locked entries and files, the main key proof entry, conversations with their items, knocks and flags, the host API's eleven requests, a client, the host check, and an in-memory test host.",
+  "description": "Forest hosts: folders on open hosts, each at its main key, and conversations between them. Entries and their framing, the profile entry with its access keys, rights and notes, one-way updates that always merge, which entry counts, locked entries and files, conversations with their items, knocks and flags, the host API's eleven requests, a client, the host check, and an in-memory test host.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -31,7 +31,6 @@
     "check": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
     "measure": "node scripts/measure.ts",
-    "main-key-proof": "node scripts/main-key-proof.ts",
     "check-host": "node scripts/check-host.ts"
   },
   "dependencies": {
@@ -41,6 +40,7 @@
     "canonicalize": "5.1.0"
   },
   "devDependencies": {
+    "@noble/curves": "2.4.0",
     "@noble/post-quantum": "0.7.1"
   }
 }

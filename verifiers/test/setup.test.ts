@@ -15,7 +15,7 @@ test('the proof check keys in the library are the committed ones', () => {
   const facts = JSON.parse(read('../proof/facts/setup/verification-key.json'))
   assert.deepEqual(VERIFICATION_PROOF_KEY, verification)
   assert.deepEqual(FACTS_PROOF_KEY, facts)
-  assert.equal(verification.nPublic, 5, 'the proof number, the label hash, the key x and y, the name hash')
+  assert.equal(verification.nPublic, 5, 'the profile id, the label hash, the key x and y, the name hash')
   assert.equal(facts.nPublic, 23, 'the five, made for, eight slots of name and value, the match number')
 })
 

@@ -1,4 +1,4 @@
-// snarkjs ships no types. Only the two calls the main key proof's code makes are declared.
+// snarkjs ships no types. Only the two calls src/proof.ts makes are declared.
 declare module 'snarkjs' {
   export const groth16: {
     fullProve(

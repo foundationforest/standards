@@ -18,7 +18,7 @@ if (noBuffer) {
   const buffer = globalThis.Buffer
   Object.defineProperty(globalThis, 'Buffer', { configurable: true, get: () => (/\(node:|at node:|\/node_modules\//.test(new Error().stack?.split('\n')[2] ?? '') ? buffer : undefined) })
 }
-const { proofNumber, verifierNumber } = await import('@foundationforest/keys')
+const { profileId, verifierNumber } = await import('@foundationforest/keys')
 const { checkFactsProof, checkSignature, checkVerificationProof, factsNumber, factsProof, newFact, signPerson, verificationProof, verifierKey } = await import('../src/index.ts')
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -30,7 +30,7 @@ const verifier = verifierKey(new Uint8Array(32).fill(1))
 const factList = Array.from({ length: 256 }, (_, i) => newFact(`fact ${i}`, `value ${i}`))
 const show = factList.slice(0, 8).map(({ name, value }) => ({ name, value }))
 const number = await verifierNumber(seed, name)
-const shown = { proofNumber: await proofNumber(seed, label), label }
+const shown = { profileId: await profileId(seed, label), label }
 const time = Date.now()
 
 const prove = {

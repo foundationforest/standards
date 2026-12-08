@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { b64u } from '../src/bytes.ts'
+import { base58 } from '../src/bytes.ts'
 import { type Body, type Entry, type Fields, entry, signEntry } from '../src/entry.ts'
 import { checkProfileBody, checkUpdate, keysOf } from '../src/profile.ts'
 import { endKey, mergeProfiles } from '../src/notes.ts'
@@ -24,7 +24,7 @@ const code = (f: () => unknown) => {
 
 /** A profile entry's fields as an Entry, unsigned: checkUpdate reads only the fields. */
 const fieldsOnly = (body: Body | null, time: number): Entry => {
-  const fields: Fields = { v: 1, folder: FOLDER, path: 'profile', time, main: b64u.encode(main.publicKey), ...(body && { body }) }
+  const fields: Fields = { v: 1, folder: FOLDER, path: 'profile', time, ...(body && { body }) }
   return signEntry(fields, new Uint8Array(0), () => new Uint8Array(1))
 }
 
@@ -39,6 +39,7 @@ test("the profile entry's body: each rule a host checks", () => {
     ['a host twice', { ...ok, hosts: [HOST, HOST] }],
     ['a label that is not text', { ...ok, label: 1 }],
     ['a profile id that is not one', { ...ok, profileId: 'abc' }],
+    ['a profile id at or above BN254_R', { ...ok, profileId: base58.encode(new Uint8Array(32).fill(0xff)) }],
     ['knock with no count', { ...ok, knock: {} }],
     ['knock with a field nobody knows', { ...ok, knock: { count: 1, extra: 1 } }],
     ['a knock key of the wrong size', { ...ok, knock: { count: 1, key: 'AAAA' } }],
@@ -47,12 +48,11 @@ test("the profile entry's body: each rule a host checks", () => {
     ['keys not a list', { ...ok, keys: {} }],
     ['a key id that is not one', { ...ok, keys: [{ ...key, id: 'x' }] }],
     ['a key listed twice', { ...ok, keys: [key, key] }],
-    ['a signing key of the wrong size', { ...ok, keys: [{ ...key, signing: key.small }] }],
-    ['a small key of the wrong size', { ...ok, keys: [{ ...key, small: key.signing }] }],
-    ['an encryption key of the wrong size', { ...ok, keys: [{ ...key, encryption: key.small }] }],
+    ['a signing key of the wrong size', { ...ok, keys: [{ ...key, signing: key.encryption! }] }],
+    ['an encryption key of the wrong size', { ...ok, keys: [{ ...key, encryption: key.signing }] }],
     ['rights not text', { ...ok, keys: [{ ...key, rights: [1] }] }],
     ['an end after the entry', { ...ok, keys: [{ ...key, end: T0 + 1 }] }],
-    ['a live key with no encryption key', { ...ok, keys: [{ id: key.id, signing: key.signing, small: key.small, rights: ['write'] }] }],
+    ['a live key with no encryption key', { ...ok, keys: [{ id: key.id, signing: key.signing, rights: ['write'] }] }],
   ]
   assert.equal(code(() => checkProfileBody(ok, T0)), 'ok')
   for (const [why, body] of bad) assert.equal(code(() => checkProfileBody(body, T0)), 'profile', why)

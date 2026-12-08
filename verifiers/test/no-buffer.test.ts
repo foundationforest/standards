@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 // Node loads the dependencies' Node builds, where a browser's bundler takes their browser builds.
 const buffer = globalThis.Buffer
 Object.defineProperty(globalThis, 'Buffer', { configurable: true, get: () => (/\(node:|at node:|\/node_modules\//.test(new Error().stack?.split('\n')[2] ?? '') ? buffer : undefined) })
-const { proofNumber, verifierNumber } = await import('@foundationforest/keys')
+const { profileId, verifierNumber } = await import('@foundationforest/keys')
 const { checkFactsProof, checkSignature, checkVerificationProof, factsNumber, factsProof, newFact, signPerson, verificationProof, verifierKey } = await import('../src/index.ts')
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -27,7 +27,7 @@ test('with no Buffer: a verifier signs, the device makes both proofs, and a read
   const factList = [newFact('given name', 'Ana'), newFact('nationality', 'ES')]
   const signature = signPerson(verifier, { name, number: await verifierNumber(seed, name), facts: factsNumber(factList), factList })
   assert.equal(checkSignature(JSON.parse(JSON.stringify(signature))), true)
-  const shown = { proofNumber: await proofNumber(seed, label), label }
+  const shown = { profileId: await profileId(seed, label), label }
   const { path, body } = await verificationProof({ seed, signature, label, artifacts: setup('verification') })
   assert.deepEqual(await checkVerificationProof({ path, body: JSON.parse(JSON.stringify(body)), ...shown }), { key: verifier.key, name })
   const time = Date.now()

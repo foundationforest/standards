@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { after, before, describe, test } from 'node:test'
-import { sign } from '@foundationforest/keys'
+import { MAIN_SIGNATURE_LENGTH, sign } from '@foundationforest/keys'
 import { concat } from '../src/bytes.ts'
 import { readAll, readFolder, readPage, write } from '../src/client.ts'
 import { type Entry, type Fields, entry, signEntry } from '../src/entry.ts'
@@ -18,9 +18,9 @@ const ids = (es: Entry[]) => es.map((e) => e.id).sort()
 const p0 = profile(profileBody('calculus', { keys: [listed(['write']), listed(['read'], laptop, LAPTOP)] }), T0)
 
 describe('taking an entry in', () => {
-  test('a profile entry: the main key it names signed it, it is newer than the one held, and it goes forward', async () => {
+  test("a profile entry: the folder's main key signed it, it is newer than the one held, and it goes forward", async () => {
     const h = host()
-    const forged = signEntry({ ...p0.fields, time: T0 + 1 } as Fields, new Uint8Array(0), () => new Uint8Array(49_856))
+    const forged = signEntry({ ...p0.fields, time: T0 + 1 } as Fields, new Uint8Array(0), () => new Uint8Array(MAIN_SIGNATURE_LENGTH))
     assert.deepEqual(await give(h, forged), ['signature'])
     await taken(h, p0)
     assert.equal((await h.accept(p0.bytes))[0]!.message, 'already here')
@@ -141,8 +141,8 @@ describe('the host API over HTTP', () => {
   })
 
   test('a reader skips an entry larger than it takes, unread, and takes the rest', async () => {
-    const page = await readPage(h1.url, { folder: FOLDER, maxBytes: 20_000 })
-    assert.deepEqual(page.refused.map((r) => r.reason), ['size'], 'the profile entry is over 50 KB')
+    const page = await readPage(h1.url, { folder: FOLDER, maxBytes: 10_000 })
+    assert.deepEqual(page.refused.map((r) => r.reason), ['size'], "the profile entry is over 17 KB, its main key's signature alone")
     assert.equal(page.entries.length, 2)
   })
 

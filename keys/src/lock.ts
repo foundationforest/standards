@@ -1,7 +1,7 @@
 // Locking. With a key: AES-256-GCM. To access keys: the content locked once with a fresh key, and
 // that key locked to each access key's encryption key with HPKE in its base mode.
 
-import { KEM_MLKEM1024_P384 } from '@panva/hpke-noble'
+import { KEM_MLKEM768_X25519 } from '@panva/hpke-noble'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { AEAD_AES_256_GCM, CipherSuite, KDF_HKDF_SHA512 } from 'hpke'
 import { ENCRYPTION_KEY_LENGTH } from './access.ts'
@@ -11,12 +11,14 @@ export const KEY_LENGTH = 32
 const NONCE_LENGTH = 12
 const TAG_LENGTH = 16
 const CHECK_LENGTH = 32
-/** What HPKE writes for one encryption key: its 1,665 bytes, then the fresh key locked, 32 bytes and a tag. */
-export const SLOT_LENGTH = ENCRYPTION_KEY_LENGTH + KEY_LENGTH + TAG_LENGTH
+/** What X-Wing writes for one encryption key, its encapsulation: 1,088 bytes of ML-KEM-768, then 32 of X25519. */
+export const ENCAPSULATION_LENGTH = 1120
+/** What HPKE writes for one encryption key: its encapsulation, then the fresh key locked, 32 bytes and a tag. */
+export const SLOT_LENGTH = ENCAPSULATION_LENGTH + KEY_LENGTH + TAG_LENGTH
 
-// HPKE's suite by its registered numbers: KEM 0x0051 (MLKEM1024-P384), KDF 0x0003 (HKDF-SHA512),
-// AEAD 0x0002 (AES-256-GCM). Base mode, with an empty info and no associated data.
-const suite = new CipherSuite(KEM_MLKEM1024_P384, KDF_HKDF_SHA512, AEAD_AES_256_GCM)
+// HPKE's suite by its registered numbers: KEM 0x647a (MLKEM768-X25519, which is X-Wing), KDF 0x0003
+// (HKDF-SHA512), AEAD 0x0002 (AES-256-GCM). Base mode, with an empty info and no associated data.
+const suite = new CipherSuite(KEM_MLKEM768_X25519, KDF_HKDF_SHA512, AEAD_AES_256_GCM)
 
 /** A new 32-byte key, from Web Crypto's random source. */
 export function newKey(): Uint8Array {
@@ -47,7 +49,7 @@ export async function openWith(key: Uint8Array, locked: Uint8Array): Promise<Uin
 
 /**
  * Lock bytes to access keys, by their public encryption keys: how many (2 bytes, big-endian), one
- * slot of 1,713 bytes for each, the SHA-256 of the fresh key, then the bytes locked with that key.
+ * slot of 1,168 bytes for each, the SHA-256 of the fresh key, then the bytes locked with that key.
  */
 export async function lock(encryptionKeys: Uint8Array[], bytes: Uint8Array): Promise<Uint8Array> {
   if (!Array.isArray(encryptionKeys) || encryptionKeys.length < 1 || encryptionKeys.length > 0xffff) throw new Error('lock to between 1 and 65,535 encryption keys')
@@ -77,7 +79,7 @@ export async function open(key: { private: { encryption: Uint8Array } }, locked:
   for (let at = 2; at < body; at += SLOT_LENGTH) {
     let fresh: Uint8Array
     try {
-      fresh = await suite.Open(mine, locked.subarray(at, at + ENCRYPTION_KEY_LENGTH), locked.subarray(at + ENCRYPTION_KEY_LENGTH, at + SLOT_LENGTH))
+      fresh = await suite.Open(mine, locked.subarray(at, at + ENCAPSULATION_LENGTH), locked.subarray(at + ENCAPSULATION_LENGTH, at + SLOT_LENGTH))
     } catch {
       continue // a slot for another key
     }

@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { b64u, concat, hex, u32, utf8 } from '../src/bytes.ts'
+import { b64u, base58, concat, hex, u32, utf8 } from '../src/bytes.ts'
 import { canonical } from '../src/canonical.ts'
-import { type Fields, checkFields, entry, readEntry, signEntry, splitEntries } from '../src/entry.ts'
+import { type Fields, checkFields, checkProfileSignature, entry, folderIdOf, readEntry, signEntry, splitEntries } from '../src/entry.ts'
 import { sign } from '@foundationforest/keys'
-import { FOLDER, HOST, OTHER_FOLDER, PHONE, T0, asPhone, listed, listingBody, main, phone, profile, profileBody } from './fixtures.ts'
+import { FOLDER, HOST, PHONE, T0, asPhone, listed, listingBody, main, phone, profile, profileBody } from './fixtures.ts'
 
 const blocks = (...parts: Uint8Array[]) => concat(...parts.flatMap((p) => [u32(p.length), p]))
 const base: Fields = { v: 1, folder: FOLDER, path: 'listing/maths', time: T0, key: PHONE, body: { about: '30' } }
@@ -32,13 +32,15 @@ test('an entry on the wire: three blocks, each its length in front; the id is th
   assert.equal(back.text, e.text)
 })
 
-test('the profile entry names the main key, whose fingerprint is the folder id, and a delete does too', () => {
+test("the profile entry's folder id is the main key's public key in base58, its signature checked against it; it names no key, and nor does a delete", () => {
   const e = profile(profileBody('calculus'), T0)
-  assert.equal(e.fields.main, b64u.encode(main.publicKey))
-  assert.equal(e.fields.key, undefined)
+  assert.equal(e.fields.folder, base58.encode(main.publicKey))
+  assert.deepEqual(Object.keys(e.fields).sort(), ['body', 'folder', 'path', 'time', 'v'])
+  assert.equal(checkProfileSignature(readEntry(e.bytes)), true)
   const del = profile(null, T0 + 1)
-  assert.equal(del.fields.body, undefined)
-  assert.equal(readEntry(del.bytes).fields.main, b64u.encode(main.publicKey))
+  assert.deepEqual(Object.keys(readEntry(del.bytes).fields).sort(), ['folder', 'path', 'time', 'v'])
+  assert.equal(checkProfileSignature(readEntry(del.bytes)), true)
+  assert.throws(() => folderIdOf(main.publicKey.subarray(1)), /32 bytes/)
 })
 
 test("the text's rules, each with its code", () => {
@@ -51,7 +53,7 @@ test("the text's rules, each with its code", () => {
     ['profile is a single path', { path: 'profile/x' }, 'path'],
     ['a time that is not whole', { time: 1.5 }, 'time'],
     ['a key id that is not one', { key: 'ABC' }, 'key'],
-    ['an access entry naming a main key', { main: b64u.encode(main.publicKey) }, 'key'],
+    ['the main key named: the folder id is it', { main: b64u.encode(main.publicKey) }, 'shape'],
     ['a body that is not an object', { body: [] as unknown as Fields['body'] }, 'body'],
     ['a body with a key the canonical text refuses', { body: { Bad: 1 } }, 'body'],
     ['locked and a body', { locked: 1 }, 'shape'],
@@ -63,10 +65,9 @@ test("the text's rules, each with its code", () => {
     assert.equal(code(() => checkFields(fields)), expected, why)
   }
   const { key: _, ...noKey } = base
-  assert.equal(code(() => checkFields({ ...noKey, path: 'profile', main: b64u.encode(main.publicKey), body: profileBody('x') })), 'ok')
-  assert.equal(code(() => checkFields({ ...noKey, path: 'profile', main: b64u.encode(main.publicKey), body: profileBody('x'), key: PHONE })), 'unlisted', 'no access key writes the profile entry')
-  assert.equal(code(() => checkFields({ ...noKey, folder: OTHER_FOLDER, path: 'profile', main: b64u.encode(main.publicKey) })), 'key', "the main key's fingerprint is not the folder id")
-  assert.equal(code(() => checkFields({ ...noKey, path: 'profile', main: b64u.encode(main.publicKey), body: { hosts: [HOST], start: T0 + 1 } })), 'profile', 'start after the entry')
+  assert.equal(code(() => checkFields({ ...noKey, path: 'profile', body: profileBody('x') })), 'ok')
+  assert.equal(code(() => checkFields({ ...noKey, path: 'profile', body: profileBody('x'), key: PHONE })), 'unlisted', 'no access key writes the profile entry')
+  assert.equal(code(() => checkFields({ ...noKey, path: 'profile', body: { hosts: [HOST], start: T0 + 1 } })), 'profile', 'start after the entry')
 })
 
 test('reading off the wire: only canonical UTF-8 text, three blocks and nothing after, locked bytes only for a locked entry', () => {
@@ -99,5 +100,5 @@ test('what is signed holds its lengths, so text and locked bytes cannot trade by
 })
 
 test('listed and profile body helpers build what checkProfileBody takes', () => {
-  assert.equal(code(() => checkFields({ v: 1, folder: FOLDER, path: 'profile', time: T0, main: b64u.encode(main.publicKey), body: profileBody('x', { keys: [listed(['write'])] }) })), 'ok')
+  assert.equal(code(() => checkFields({ v: 1, folder: FOLDER, path: 'profile', time: T0, body: profileBody('x', { keys: [listed(['write'])] }) })), 'ok')
 })
