@@ -18,9 +18,9 @@ brackets is the error a refusal gives (`CODES`, in `src/codes.ts`, for apps to i
 
 A folder is every entry signed for one main key, one current entry per path. Its id, the **folder
 id**, is the main key's public key ([keys](../keys/README.md#the-main-key)), 32 bytes in base58: no
-sign-up, no registry. It is not a profile id, so a host checks a profile entry from the entry alone;
-a profile id is a claim only a verification proof backs, which readers check (Proofs). Anyone who
-knows the folder id reads the folder, at the hosts its profile entry names.
+sign-up, no registry, and anyone who knows it reads the folder, at the hosts its profile entry
+names. It is not a profile id, so a host checks a profile entry from the entry alone; a profile id
+is a claim only a verification proof backs, which readers check (Proofs).
 
 | Path | What it holds | Written by |
 |---|---|---|
@@ -145,9 +145,10 @@ A host checks every field above and refuses a profile entry where one is not as 
 
 An access key is made from the main key's secret and a random id
 ([keys](../keys/README.md#access-keys)), so that a device, an AI app, a service or another person
-can act for the folder. The profile entry lists each one: its id, its two public keys in base64url
-(`signing`, and `encryption`, which a key that has not ended must give), its rights, its note, and
-`end`, once it ended.
+can act for the folder. The profile entry lists each one as text, one place to read with no map to
+bytes beside it (What it costs): its id, its two public keys in base64url (`signing`, and
+`encryption`, which a key that has not ended must give), its rights, its note, and `end`, once it
+ended.
 
 | Right | The key |
 |---|---|
@@ -274,7 +275,7 @@ another host.
 | `POST /v1/entries` | entries back to back, `application/octet-stream` | 200, `application/x-ndjson`: one `{i, id?, ok, error?, message?}` a line, a refused entry's too |
 | `POST /v1/folder` | `{ "folder": <folder id>, "paths"?: [<path>, …], "after"?: <cursor> }`, `application/json` | 200, `application/octet-stream`: that folder's entries after the cursor, in the order taken |
 | `GET /v1/entries?after=<cursor>` | none | the same, for every entry the host holds after the cursor |
-| `PUT /v1/files/<sha256>` | the raw bytes, their type | `{ok, error?, message?}`, `application/json`: 200 when taken, 400 when refused |
+| `PUT /v1/files/<sha256>` | the raw bytes, their type | `{ok, error?, message?}`, `application/json`: 200 when taken, 400 when refused, 413 when too large, 503 when busy |
 | `GET /v1/files/<sha256>` | none | 200, the bytes, with the type they came in with, or a redirect to them (Files); or 404 |
 
 [conversations](../conversations/README.md) adds six more, for conversations, knocks and flags.
@@ -284,12 +285,11 @@ another host.
   does not hold, the profile entry it keeps. A path asked matches itself and every path under it;
   `readFolder` always asks for `profile` too.
 - A refused entry is a line of a 200, its code in `error`; a status other than 200 says the request
-  itself was not taken. 400 is a read with a field the host does not know, no folder or a cursor
-  that is no whole number, or a write whose blocks do not add up.
-- A cursor is a whole number from 0, in decimal; none asked is 0, the start. A page's header
-  `forest-cursor` is the last sequence number on it, or, on an empty page, the cursor asked with;
-  the next page is after it. A page gives entries back to back, at least one while there is one,
-  however large; an empty page is the end.
+  itself was not taken.
+- A client sends a cursor as a whole number from 0, in decimal; none is 0, the start. A page's
+  header `forest-cursor` is the last sequence number on it, or, on an empty page, the cursor asked
+  with; the next page is after it. A page gives entries back to back, at least one while there is
+  one, however large; an empty page is the end.
 - A host MAY take only so many entries in a request: one with more gets one [`batch`] result, and
   one with more bytes than it takes, 413. `write` sends it again in halves.
 - A host MAY answer any request 503, busy, with `Retry-After` in whole seconds, as long as it does
@@ -316,12 +316,13 @@ dropping what no longer counts once it keeps something.
 
 **Taking an entry in**, in this order:
 
-1. Reading it (`readEntry`): the checks below, in this order, the first that fails giving its code.
+1. Reading it (`readEntry`): the checks below, in order, the first that fails giving its code.
    The signature itself is checked in step 3 or 4.
 
    | The check | Code |
    |---|---|
-   | the text is UTF-8, in its canonical spelling | [`canonical`] |
+   | the bytes are three blocks (Entries) | [`shape`] |
+   | the text is UTF-8, of the narrowed JSON, in its canonical spelling | [`canonical`] |
    | it is an object | [`shape`] |
    | `v` is 1 | [`version`] |
    | no field but those of Entries; `folder` is a folder id | [`shape`] |
@@ -329,8 +330,8 @@ dropping what no longer counts once it keeps something.
    | `time` is as Entries says | [`time`] |
    | at `profile`: no `key` | [`unlisted`] |
    | at `profile`: no `locked` | [`shape`] |
-   | at any other path: `key` is an access key's id, 32 characters of lowercase hex | [`key`] |
-   | `body`, if any, is an object of the narrowed JSON | [`body`] |
+   | at any other path: `key` is an access key's id | [`key`] |
+   | `body`, if any, is an object | [`body`] |
    | `locked`, if any, is a whole number from 1, with no `body` | [`shape`] |
    | `files`, if any, is as Files says, and not on a delete | [`files`] |
    | at `profile`: the body is as The profile entry says | [`profile`] |

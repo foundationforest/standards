@@ -49,10 +49,11 @@ the person's device makes as many proofs as they want, and only it can: each tak
 EdDSA-Poseidon on Baby Jubjub: the kind of signature circomlib's `EdDSAPoseidonVerifier` checks
 inside a proof, cheaply.
 
-- **Its secret** is a scalar from 1 to below l, Baby Jubjub's prime subgroup order. How a verifier
-  makes it is its own. `verifierKey` takes 32 bytes, random or derived from the verifier's own
-  secret, and uses their lowest 250 bits, read big-endian, which need no reduction since l is above
-  2^250; it throws where they are 0.
+- **Its secret** is a scalar. How a verifier makes it is its own: a check takes any key in the
+  prime-order subgroup but the identity. The library takes a scalar from 1 to 2^250 - 1
+  (`signNumber`), below l, Baby Jubjub's prime subgroup order, so it needs no reduction.
+  `verifierKey` takes 32 bytes, random or derived from the verifier's own secret, and uses their
+  lowest 250 bits, read big-endian; it throws where they are 0.
 - **The key** is A, the scalar times Base8, circomlib's generator of the prime-order subgroup,
   packed in 32 bytes as circomlib and zk-kit pack a point: y little-endian, the top bit set when x
   is above (`BN254_R` - 1) / 2. It is written as 64 lowercase hex characters.

@@ -26,7 +26,7 @@ A field is spelled one way wherever it appears:
 | `key` | an access key's id: 32 characters of lowercase hex |
 | `host` | an origin, as a profile entry's `hosts` spells one |
 | `time`, `count`, `after` | whole numbers: ms since 1970, a count from 1, a cursor from 0 |
-| `body` | an object |
+| `body` | an object of the narrowed JSON ([hosts](../hosts/README.md#entries)) |
 
 ### Conversations
 
@@ -57,8 +57,8 @@ An item on the wire is two blocks, each its length in 4 bytes, big-endian, then 
   the writer's, as in all signed text here. `members` are folder ids, each once, the starter's
   included; they never change. `continues`, `{ host, conversationKey }`, names an earlier
   conversation, and so hands it to every member listed.
-- **A message** is `{ v, address, folder, key, time, body, files? }`: any object as its body, the
-  main way `{ "text": … }`, signed by the writer's access key.
+- **A message** is `{ v, address, folder, key, time, body, files? }`: any body, the main way
+  `{ "text": … }`, signed by the writer's access key.
 - **Files** a message carries are locked files ([hosts](../hosts/README.md#files)), uploaded to the
   conversation's host: outside, the item names each by the locked bytes' hash and size and the type
   `application/octet-stream`; inside, the message names the same files in the same order, with their

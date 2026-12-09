@@ -14,7 +14,8 @@ the standard; the library in `src/` follows it, and `test/vectors.json` pins its
 ## How it works
 
 A profile is three things. Its id and its main key are each made from the seed and the label,
-neither from the other:
+neither from the other, and they are not one key: the id is worked out inside a proof, and the main
+key's signature is too heavy to work out there.
 
 | | What it is | Made from | Changes |
 |---|---|---|---|
