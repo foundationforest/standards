@@ -14,7 +14,8 @@ the standard; the library in `src/` follows it, and `test/vectors.json` pins its
 ## How it works
 
 A profile is three things. Its id and its main key are each made from the seed and the label,
-neither from the other:
+neither from the other, and they are not one key: the id is worked out inside a proof, and the main
+key's signature is too heavy to work out there.
 
 | | What it is | Made from | Changes |
 |---|---|---|---|
@@ -33,8 +34,9 @@ A folder that takes part in no market needs no profile id: it is a main key and 
   without BIP39's PBKDF2 step, which would hash the words into another seed.
 - Whoever controls the app that holds the seed controls the seed. A web app's code arrives from its
   server on each visit; an installed app's does not.
-- No secret made from the seed is stored: the app makes the one an action needs, uses it, and drops
-  it. Ids and public keys are published.
+- The library stores no secret: a call makes the one asked for, from the seed or the main key's
+  secret, and makes it again when asked again. An access key's secret is kept by whoever it was
+  handed to. Ids and public keys are published.
 
 ### The recipe
 
@@ -43,14 +45,16 @@ result gives its secret back.
 
 - **HKDF-SHA512** (RFC 5869) makes every key: an empty salt, the text's UTF-8 bytes as its info, and
   as many bytes out as the key takes.
-- **Poseidon** (circomlib's) makes the numbers proofs work with: the profile id and the person's
-  number at each verifier. HKDF is too heavy to work out inside a proof; Poseidon is cheap there.
+- **Poseidon** makes the numbers proofs work with: the profile id and the person's number at each
+  verifier. It is circomlib's, over BN254's field with two inputs: a width of 3, 8 full rounds and
+  57 partial, and x^5 (`poseidon-lite`'s `poseidon2`). HKDF is too heavy to work out inside a proof;
+  Poseidon is cheap there.
 
 | From | Text | With | Gives |
 |---|---|---|---|
 | The seed | `forest/proof` | HKDF, 31 bytes | The **proof secret**: the only secret a proof ever takes |
 | The proof secret | `forest/profile/<label>` | Poseidon | The profile id |
-| The proof secret | `forest/verifier/<name>` | Poseidon | The person's number at that verifier |
+| The proof secret | `forest/verifier/<name>` | Poseidon | The person's number at that verifier (`verifierNumber`): a bigint, written in decimal where it travels |
 | The seed | `forest/main/<label>` | HKDF, 32 bytes | The main key's secret |
 | The main key's secret | `main` | HKDF, 48 bytes | The main key |
 | The main key's secret | `access/<id>` | HKDF, 32 bytes | An access key's secret: the access key as it is handed out |
@@ -58,9 +62,8 @@ result gives its secret back.
 | The main key's secret | `folder/<n>` | HKDF, 32 bytes | A folder key: a key to lock and open with |
 | An access key's secret | `sign` and `encrypt` | HKDF, 32 bytes each | Its two keys |
 
-- **The proof secret** keeps the seed out of every proof. It is 31 bytes so that, read big-endian,
-  it is a number a proof takes as it is. Whoever learned it would hold no key the seed makes, but
-  could tell which profiles are one person's and make proofs as them (Limits).
+- **The proof secret** keeps the seed out of every proof (Limits). It is 31 bytes so that, read
+  big-endian, it is a number a proof takes as it is.
 - **A text enters Poseidon as its hash** (`textHash`): the first 24 bytes of the SHA-256 of its
   UTF-8 bytes, read big-endian, a number a proof takes as it is. Two texts with the same hash would
   take about 2^96 tries to find. A label or a name is joined to its text with nothing between, and
@@ -86,12 +89,7 @@ big-endian as numbers (`profileId`).
   characters. That is its one spelling: 32 bytes, no fewer, that spell a number below BN254's `r`
   (`BN254_R`), the order of the field proofs work in. `profileIdNumber` gives back the number and
   refuses anything else.
-- **One per seed per label;** tying a person to one seed is a verifier's job. The same seed and
-  label always give the same id, nobody else can make it, and it says nothing of the person's other
-  ids.
-- **It never changes,** so every proof about a profile, now or later, takes the id as the number it
-  is.
-- **The person's number at a verifier** is the same Poseidon over `forest/verifier/<name>`.
+- **One per seed per label;** tying a person to one seed is a verifier's job.
 
 ### The main key
 
@@ -103,11 +101,10 @@ Each profile has one main key: SLH-DSA-SHA2-128f (FIPS 205), a signature that re
 - **Its public key** is 32 bytes. In base58, it is the folder id, where the profile's folder lives
   ([hosts](../hosts/README.md)).
 - **It signs one thing only:** the profile entry, which lists the profile's access keys. It signs
-  the bytes as they are, with an empty context and no added randomness (FIPS 205's `slh_sign`, its
-  deterministic variant), so the same bytes always get the same signature, 17,088 bytes long.
+  the bytes as they are, with an empty context (FIPS 205's `slh_sign`), a signature 17,088 bytes
+  long.
 - **Why this math.** It is the most cautious choice there is, and it cannot be changed later, since
-  the folder lives at it. If the math under access keys ever fails, the main key still stands and
-  lists new ones. 128f is its normal level, in the variant that signs fast.
+  the folder lives at it. 128f is its normal level, in the variant that signs fast.
 - **Why it signs so little.** Its signatures are large, so it only says which keys may act, and
   those do the work.
 
@@ -115,8 +112,7 @@ Each profile has one main key: SLH-DSA-SHA2-128f (FIPS 205), a signature that re
 
 An access key is one secret and the two keys it gives: a **signing key**, which signs entries and
 messages, and an **encryption key**, which opens what was locked to it. A profile hands access keys
-out, to the person's own app, an AI app, a service or another person. The main key signs nothing
-but the list, so everything a profile writes is signed by an access key.
+out, to the person's own app, an AI app, a service or another person.
 
 - **Its id** is 16 random bytes, written as 32 lower-case hex characters. An id is never used twice
   in a profile, so a key that ended can never come back as another.
@@ -143,11 +139,13 @@ but the list, so everything a profile writes is signed by an access key.
 | The main key's | SLH-DSA-SHA2-128f | 17,088 bytes | The profile entry |
 | An access key's | Ed25519 (RFC 8032) | 64 bytes | Everything else |
 
-- **Signing** adds no randomness: the same key and bytes always give the same signature. What a key
-  signs says what it is in its own bytes, so signatures carry no words.
-- **Why Ed25519.** It is small, fast and everywhere. It is not post-quantum, and it can be replaced
-  later: the main key, which is, lists new keys (Limits). What cannot be replaced later, the main
-  key and what is locked, is post-quantum.
+- **Signing.** The library adds no randomness (`sign`, as RFC 8032 signs; `signMain`, `slh_sign`'s
+  deterministic variant), so from it the same key and bytes give the same signature. A check takes
+  any signature that checks, and whoever holds a key can sign the same bytes again with other
+  randomness: point at what was signed, never at the signature. What a key signs says what it is in
+  its own bytes, so signatures carry no words.
+- **Why Ed25519.** It is small, fast and everywhere, and it can be replaced later (Limits). What
+  cannot, the main key and what is locked, is post-quantum.
 - **One check rule** (`check`), the same in every app, so two apps never disagree on whether a
   signature checks. RFC 8032 and FIPS 186-5 each allow more than one, and libraries that call
   themselves strict differ, so the rule is written out in full. With A the signing key, R the
@@ -162,9 +160,6 @@ but the list, so everything a profile writes is signed by an access key.
   `@noble/curves` runs exactly this with `zip215: false`. Web Crypto's Ed25519 does not: in Node,
   it disagrees with this rule on 5 of the 12 published edge cases, 0, 1, 4, 5 and 11
   (`test/sources.json`). An app checks with a library that runs this rule.
-- **A signature is not an id.** Whoever holds a key can sign the same bytes again with other
-  randomness and get a second signature that checks: point at what was signed, never at the
-  signature.
 
 ### Locking
 
@@ -188,10 +183,10 @@ but the list, so everything a profile writes is signed by an access key.
 - **Why X-Wing.** ML-KEM-768 with X25519 is the level the web locks at by default, as TLS's
   X25519MLKEM768. Of the ML-KEM-768 hybrids in HPKE's registry, X-Wing has a draft of its own with
   test vectors, and is the smallest.
-- **With a key.** Whoever holds a 32-byte key can lock and open with it (`lockWith`, `openWith`):
-  AES-256-GCM with a random 12-byte nonce, written as the nonce, then the locked bytes and their
-  tag. A conversation has such a key, and so do a folder's locked entries: a folder key (Knock keys
-  and folder keys).
+- **With a key.** Whoever holds a 32-byte key can lock and open with it (`lockWith`, `openWith`;
+  `newKey` makes a random one): AES-256-GCM with a random 12-byte nonce, written as the nonce, then
+  the locked bytes and their tag. A conversation has such a key, and so do a folder's locked
+  entries: a folder key (Knock keys and folder keys).
 
 ### Knock keys and folder keys
 
@@ -231,12 +226,8 @@ The person decides what to do with their keys. An app that holds them should kno
 1. The seed and the main keys stay on the person's own devices, behind each one's unlock. The main
    way is a passkey, the device's own unlock, so there is no password to keep; anyone can use an OS
    keychain or a hardware key instead. The recipe is the same whichever is used.
-2. The main key is for its one job. Daily work goes through access keys, the person's own app's
-   included; which one an app uses for itself, and what that key may do, is the app's choice with
-   the person.
-3. Access keys are made to be handed out. An AI app, a service or another person acts for a profile
-   with an access key the profile lists, never with the seed or a main key.
-4. Every proof is made on the device, from the proof secret, never handed to anyone else to make.
+2. Nobody else is handed the seed, a main key or the proof secret: an AI app, a service or another
+   person acts with an access key, and every proof is made on the device.
 
 ## Use it
 
@@ -272,20 +263,23 @@ example above.
 
 ## Promises
 
-- **The same seed gives the same ids and keys,** in any app, on any device, every time.
+- **The same seed gives the same ids and keys,** in any app, on any device, every time, each from
+  its own input: a label, a verifier's name, a key's id or a count.
 - **A profile id never changes,** and a seed has one per label: no new key and no new proof gives
   it a second.
 - **Nothing ties two profiles together, or two verifiers** (Limits). Each id and key is made with
   its own label's text, and each number with its verifier's own name, so one says nothing of
   another, as long as no two verifiers share a name.
-- **Nothing gives the seed back.** HKDF, SHA-256 and Poseidon are each one way, a proof takes only
-  the proof secret, and whoever holds an access key learns nothing of the seed, the main key or any
-  other key.
-- **Nothing leaves the device.** The library talks to no network and stores nothing.
+- **Nothing made from the seed gives it back.** HKDF, SHA-256 and Poseidon are each one way, a
+  proof's circuit takes only the proof secret, and whoever holds an access key learns nothing of the
+  seed, the main key or any other key.
+- **The library sends and stores nothing.** It talks to no network and writes no file: what leaves
+  the device is the app's choice.
 
 ## Limits
 
-- It trusts the app that holds the seed to keep it, and show it to no one else.
+- It trusts the app that holds the seed to keep it, and show it to no one else: labels are public,
+  so whoever has the seed has every profile, and nothing takes it back.
 - It trusts its pieces, used unchanged: Web Crypto, `@noble/post-quantum`, `@noble/curves`,
   `@noble/hashes`, `@scure/base`, `@scure/bip39`, `poseidon-lite`, `hpke` and `@panva/hpke-noble`.
 - No recovery: lose the seed, and every profile is gone; nobody else has them to reset.
@@ -294,29 +288,19 @@ example above.
   proves who wrote it, and the main key, which is post-quantum, lists new keys.
 - The id is a Poseidon hash over BN254's numbers, so any later kind of proof has to work out that
   same hash.
-- Nothing here ties a profile id to a folder: only a verification proof backs one
-  ([verifiers](../verifiers/README.md)).
-- Whoever learns the proof secret can tell which profiles are one person's, and make proofs as them.
+- Whoever learns the proof secret holds no key the seed makes, but can tell which profiles are one
+  person's, and make proofs as them.
 - The KEM that locking uses has its number in HPKE's registry, but the documents that define it,
   draft-ietf-hpke-pq and X-Wing's own draft, are not final and can still change.
 - A key locks at most 2^32 things: past that, random nonces come too close to repeating (NIST SP
   800-38D). What is locked shows its size, and how many access keys it is locked to.
+- A lock does not protect its own slots: whoever carries it can cut one, and the key it was for then
+  finds a lock that does not open.
 - No wiping of memory: JavaScript cannot promise bytes are erased; an app closes the page, the
   library cannot.
 - Tested in Node only, though written to run in a browser too.
 
 ## FAQ
-
-**What if the wrong app gets the seed?**
-It has everything the seed makes, and nothing takes it back: every profile's main key (labels are
-public), so it lists its own access keys and then signs and opens as each profile; and the proof
-secret, so it makes proofs as the person. The only way out is a new seed and new profiles.
-
-**Why does a profile have an id and a main key, and not one key that is both?**
-They do different jobs with different math. The id has to be worked out inside a proof, so that a
-seed gets exactly one per label. The main key has to be the most cautious signature there is, and
-that kind is far too heavy to work out inside a proof. So proofs take the id, and the folder lives
-at the main key.
 
 **Why is an access key one secret, when it holds two keys?**
 So that handing one out is handing over 32 bytes, and no one has to agree on how to pack two

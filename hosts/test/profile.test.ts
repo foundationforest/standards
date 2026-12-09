@@ -1,7 +1,7 @@
 // The profile entry: its body's rules, updates that only go one way, and why that is enough: two
 // profile entries made apart always merge into one every host takes, a host that missed an update
-// takes the next, and a delete that crosses an update has a way out that brings every host to the
-// same folder.
+// takes the next, a delete that crosses an update has a way out that brings every host to the
+// same folder, and so has a host that missed a delete.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -11,6 +11,7 @@ import { endKey, listKnock, mergeProfiles } from '../src/notes.ts'
 import { FOLDER, HOST, LAPTOP, MINUTE, PHONE, T0, asPhone, laptop, listed, listingBody, main, profile, profileBody } from './fixtures.ts'
 import { give, taken } from './helpers.ts'
 import { TestHost } from '../src/test-host.ts'
+import { viewFolder } from '../src/view.ts'
 
 const code = (f: () => unknown) => {
   try {
@@ -199,4 +200,32 @@ test('a delete and an update cross, and two hosts disagree; a newer delete, or a
     same(h1, h2)
     assert.deepEqual(h2.held(FOLDER).map((e) => e.id), [restart.id], 'the listing, dated before the start, is dropped')
   }
+})
+
+test('a host that missed a delete refuses the start after it, until it is sent a delete dated before that start', async () => {
+  const there = new TestHost({ now: () => T0 + MINUTE, origin: HOST })
+  const missed = new TestHost({ now: () => T0 + MINUTE, origin: HOST })
+  // The folder is deleted, then started again with another key: the phone's is no longer listed.
+  const p0 = profile(profileBody('calculus', { keys: [listed(['write'])] }), T0)
+  const del = profile(null, T0 + 10)
+  const restart = profile(profileBody('algebra', { keys: [listed(['write'], laptop, LAPTOP)], extra: { start: T0 + 20 } }), T0 + 20)
+  await taken(there, p0, del, restart)
+  // One host never saw the delete: it still has the profile entry from before it.
+  await taken(missed, p0)
+  assert.deepEqual(await give(missed, restart), ['backward'])
+  // The delete is gone from the app's copies: it signs one dated after what that host has and
+  // before the start, and sends it first.
+  const between = profile(null, T0 + 15)
+  assert.deepEqual(await give(missed, between, restart), ['ok', 'ok'])
+  assert.equal(missed.view(FOLDER).profile?.id, restart.id)
+  // It changes nothing where the start already is, nor for a reader that has all of them.
+  assert.deepEqual(await give(there, between), ['older'])
+  assert.equal(viewFolder(FOLDER, [p0, between, restart], T0 + MINUTE).profile?.id, restart.id)
+  // A delete dated at the start, or at or before what the host has, does not do it.
+  const late = new TestHost({ now: () => T0 + MINUTE, origin: HOST })
+  await taken(late, p0)
+  assert.deepEqual(await give(late, profile(null, T0 + 20), restart), ['ok', 'backward'], 'dated at the start')
+  const early = new TestHost({ now: () => T0 + MINUTE, origin: HOST })
+  await taken(early, p0)
+  assert.equal((await give(early, profile(null, T0 - 1)))[0], 'older', 'dated before what the host has')
 })
