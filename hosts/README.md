@@ -9,17 +9,10 @@ profile entry, which lists its access keys and what each may do; its files; and 
 host answers. A folder lives at its main key: its folder id is that key's public key. An entry is a
 small signed value at a path. Hosts serve folders to anyone, and every reader checks every signature
 itself, so a host can withhold an entry but never forge one. This README is the standard: `src/`
-does every MUST in it (MUST, SHOULD and MAY as in RFC 2119), and `test/` checks it. A code in
+does every MUST in it (MUST and MAY as in RFC 2119), and `test/` checks it. A code in
 brackets is the error a refusal gives (`CODES`, in `src/codes.ts`, for apps to import).
 
 ## How it works
-
-| What | Who enforces it | How |
-|---|---|---|
-| Writing | hosts and readers | an entry counts only when an access key the folder's profile entry lists with `write` signed it, and the profile entry only when the main key did; a host takes, and a reader counts, nothing else |
-| Reading | folder keys | a locked entry opens only with the folder key it was locked with, which each key with `read` is handed in its note (Access keys) |
-| Updating the profile entry | hosts | a host takes a profile entry only where it goes forward from the one it holds (Updates) |
-| Leaving a host | hosts | a host holds a folder only while its profile entry there names the host, and keeps nothing else of one it does not hold |
 
 ### Folders
 
@@ -99,7 +92,8 @@ clock never makes it lose.
 
 Copies of one entry from several hosts share its id, which does not cover the signature, so they can
 differ in their signatures alone: a reader checks each copy, and one that does not check never
-stands in for one that does, in whatever order they came.
+stands in for one that does, in whatever order they came. Where two check, `viewFolder` keeps the
+one whose signature sorts first as bytes: either is the same entry.
 
 ### The profile entry
 
@@ -115,18 +109,19 @@ folder; it is the one body every host reads.
 ```
 
 - **`hosts`** is 1 to 8 distinct origins, `https://host[:port]`, lower case, no path (`http` only
-  on loopback, for tests): at least one, so the folder lives somewhere, and few, since an app writes
-  every entry to each and a reader reads each. Each holds the whole folder, and an app writes every
-  entry to every one, the profile entry first. Moving is copying the folder to the new host: its
-  profile entry, naming the new host, then every entry.
-- **A host holds a folder** while the profile entry it has for the folder names it. Of a folder it
-  does not hold (the folder left, its profile entry there is a delete, or it never named the host),
-  a host keeps that profile entry and nothing else: it takes and serves no other entry and no file,
-  those the profile entry names included.
-- **Leaving a host** is a profile entry that no longer names it, written to every host, that one
-  included. That host then drops everything of the folder but that profile entry, which it keeps so
-  an older one that names it cannot come back. A newer one that names it again is joining, the
-  host's own choice (Hosts), and coming back means sending every entry and file again.
+  on loopback, for tests): at least one, so the folder lives somewhere, and few, since a reader
+  reads each. Each holds the whole folder: an app writes every entry to every one, the profile entry
+  first. Moving is copying the folder to the new host: its profile entry, naming the new host, then
+  every entry and file, though what an ended key wrote only where a live key writes it again
+  (Limits).
+- **A host holds a folder** while the profile entry it has for the folder names it. Leaving a host
+  is a profile entry that no longer names it, written to every host, that one included. Of a folder
+  it does not hold (it left, its profile entry there is a delete, or it never named the host), a
+  host keeps one entry, that profile entry, so an older one that names it cannot come back: it takes
+  and serves no other entry and no file, those the profile entry names included. Beyond entries,
+  [conversations](../conversations/README.md) has it keep the knock ids it closed, and what a
+  service keeps for itself, such as a balance, is its own. A newer profile entry that names the host
+  again is joining, the host's own choice (Hosts), and coming back is moving there again.
 - **`label`** is for markets: the label as keys/'s recipe took it. A host checks only that it is
   text. Nothing checks that it belongs to this folder; a verification proof carries its own profile
   id and names its folder, and a reader checks it for the label stated here (Proofs).
@@ -148,7 +143,8 @@ A host checks every field above and refuses a profile entry where one is not as 
 An access key is made from the main key's secret and a random id
 ([keys](../keys/README.md#access-keys)), so that a device, an AI app, a service or another person
 can act for the folder. The profile entry lists each one: its id, its two public keys in base64url
-(`signing`, `encryption`), its rights, its note, and `end`, once it ended.
+(`signing`, and `encryption`, which a key that has not ended must give), its rights, its note, and
+`end`, once it ended.
 
 | Right | The key |
 |---|---|
@@ -177,12 +173,13 @@ can act for the folder. The profile entry lists each one: its id, its two public
   next folder key count; ending one with `read-conversations` moves the knock key to the next count,
   with no `key` while the folder takes no knocks, so a knock key listed later is one the ended key
   never held. Every key not ended gets a new note (`endKey`); a merge that ends such a key does the
-  same (`mergeProfiles`). Old locked entries are not locked again.
+  same (`mergeProfiles`).
 
 ### Updates
 
 A host that has a profile entry for a folder takes the next one only where it goes forward
-[`backward`] (`checkUpdate`):
+[`backward`] (`checkUpdate`), so a device that missed an update cannot bring back a key another
+device ended:
 
 - every key the held entry lists is still listed, with the same `signing` key, the same
   `encryption` key (or none, once ended), and every right it had: an id keeps its keys;
@@ -191,22 +188,25 @@ A host that has a profile entry for a folder takes the next one only where it go
 - a delete may follow anything; after a delete, a profile entry is taken only if its `start` is
   later than the delete's `time`.
 
-So rights are only added, and keys never leave the list: to take a right away, end the key and list
-a new one. Two profile entries made apart, on two devices, merge into one that goes forward from
-both (`mergeProfiles`: every key either lists, with every right either gives it and the earlier end;
-the later start; the higher counts; the rest from the newer), and a host that missed an update takes
-the next, since what goes forward from an update goes forward from the one before it too. Not across
-a delete: a start after one need not go forward from what came before the delete, and a host that
-missed the delete refuses such a start until it is sent the delete; taking the start then is joining
-(The profile entry). Two that list one id with other keys do not merge. A delete merges with
-nothing: after one, the next profile entry starts later. A host takes the first profile entry of a
-folder as it comes. No host checks an `end` against its own clock.
+Two profile entries made apart, on two devices, merge into one that goes forward from both
+(`mergeProfiles`: every key either lists, with every right either gives it and the earlier end; the
+later start; the higher counts; the rest from the newer), and a host that missed an update takes the
+next, since what goes forward from an update goes forward from the one before it too. Two that list
+one id with other keys do not merge, and a delete merges with nothing: after one, the next profile
+entry starts later.
+
+Not across a delete: a start after one need not go forward from what came before it, so a host that
+missed the delete answers `backward`. The app then sends that host a delete dated before the start
+and after the profile entry the host holds, then the start again: the host takes both, the start as
+joining (The profile entry). A host that has the start answers that delete `older`, and no reader's
+view changes.
+
+The first profile entry a host sees for a folder has nothing to go forward from, so these rules
+pass it as it comes; whether the host takes it is joining, its own choice (Hosts). No host checks an
+`end` against its own clock.
 
 These rules are a host's. A reader runs none of them: its view takes the newest profile entry the
 main key signed (Which entry counts), forward or not, so it trusts the main key, not the history.
-
-After a delete at `profile`, an app starts the folder again with its folder key's and knock key's
-counts past the highest it used before the delete: no host holds them after it (Limits).
 
 ### Locked entries
 
@@ -215,8 +215,7 @@ folder key it is locked with, in place of `body`; its locked bytes are `lockWith
 canonical text of { body, files? })` ([keys](../keys/README.md#locking)); and its signature covers
 the text and the locked bytes, outside the lock (`lockedEntry`, `openEntry`).
 
-- A host checks it like any other entry and cannot open it. Anyone sees that it exists, its path,
-  its time and its size.
+- A host checks it like any other entry, without opening it (Limits).
 - A reader opens it with the folder key of its count, from its note, and refuses what does not
   open or holds anything but a canonical `{ body, files? }` naming the files its text names
   [`locked`].
@@ -247,10 +246,10 @@ Any entry but a delete MAY name files, beside its body in its text:
   that serves other bytes.
 - **A locked entry names locked files only.** Each is the file's bytes locked with a key made for it
   alone (`lockFile`: `newKey`, then `lockWith`), named outside by the locked bytes' hash and size
-  and the type `application/octet-stream`, so nothing outside says what it is. Inside, what the
-  entry locks names the same files, in the same order, each with its real type and its key in
-  base64url (`openFile`). The key is the file's own, so a new version of the entry names the same
-  file without uploading it again.
+  and the type `application/octet-stream`. Inside, what the entry locks names the same files in the
+  same order, each exactly `{ "sha256", "type", "size", "key" }`: `sha256` and `size` as outside,
+  `type` the file's real type, and `key` the file's key, 32 bytes in base64url (`openFile`). The key
+  is the file's own, so a new version of the entry names the same file without uploading it again.
 
 ### Proofs
 
@@ -261,28 +260,33 @@ ignores a path under `proof/` it does not know.
 
 ### Hosts
 
-A host is an origin that answers the host API, however many machines stand behind it. It has no
-keys, no sign-up and no login: a signature is all it asks for, and a payment if it charges. It knows
-its own origin, from its settings. It reads no body but the profile entry's, and of the rest only
-each entry's `files`. It needs nothing from an index or another host.
+A host is an origin that answers the host API, however many machines stand behind it. It knows its
+own origin, from its settings, and checks each request by what the request carries: an entry by its
+signature, a file by the entry that names it, with a payment if it charges. It reads no body but the
+profile entry's, and of the rest only each entry's `files`. It needs nothing from an index or
+another host.
 
-| Request | Body | Answer |
+| Request | Body, and its `content-type` | Answer |
 |---|---|---|
-| `POST /v1/entries` | entries back to back | NDJSON, one `{i, id?, ok, error?, message?}` a line |
-| `POST /v1/folder` | `{ "folder": <folder id>, "paths"?: [<path>, …], "after"?: <cursor> }` | that folder's entries after the cursor, in the order taken |
-| `GET /v1/entries?after=` | none | every entry the host holds after the cursor, in the order taken |
-| `PUT /v1/files/<sha256>` | the raw bytes, `content-type` their type | `{ok, error?, message?}` |
-| `GET /v1/files/<sha256>` | none | the bytes, with the type they came in with, or a redirect to them (Files); or 404 |
+| `POST /v1/entries` | entries back to back, `application/octet-stream` | 200, `application/x-ndjson`: one `{i, id?, ok, error?, message?}` a line, a refused entry's too |
+| `POST /v1/folder` | `{ "folder": <folder id>, "paths"?: [<path>, …], "after"?: <cursor> }`, `application/json` | 200, `application/octet-stream`: that folder's entries after the cursor, in the order taken |
+| `GET /v1/entries?after=<cursor>` | none | the same, for every entry the host holds after the cursor |
+| `PUT /v1/files/<sha256>` | the raw bytes, their type | `{ok, error?, message?}`, `application/json`: 200 when taken, 400 when refused |
+| `GET /v1/files/<sha256>` | none | 200, the bytes, with the type they came in with, or a redirect to them (Files); or 404 |
 
 [conversations](../conversations/README.md) adds six more, for conversations, knocks and flags.
 
 - A folder is read by POST, its folder id in the body, since the proxies and platforms in front of
-  a host log URLs. A host holds only what counts, so that is what it serves. A path asked matches
-  itself and every path under it; `readFolder` always asks for `profile` too. A read with a field
-  the host does not know, or no folder, is answered 400; so is a write whose blocks do not add up.
-- A page's header `forest-cursor` is the last sequence number on it, or, on an empty page, the
-  cursor asked with; the next page is after it. A page gives entries back to back, at least one while
-  there is one, however large; an empty page is the end.
+  a host log URLs. A host holds only what counts, so that is what both reads serve: of a folder it
+  does not hold, the profile entry it keeps. A path asked matches itself and every path under it;
+  `readFolder` always asks for `profile` too.
+- A refused entry is a line of a 200, its code in `error`; a status other than 200 says the request
+  itself was not taken. 400 is a read with a field the host does not know, no folder or a cursor
+  that is no whole number, or a write whose blocks do not add up.
+- A cursor is a whole number from 0, in decimal; none asked is 0, the start. A page's header
+  `forest-cursor` is the last sequence number on it, or, on an empty page, the cursor asked with;
+  the next page is after it. A page gives entries back to back, at least one while there is one,
+  however large; an empty page is the end.
 - A host MAY take only so many entries in a request: one with more gets one [`batch`] result, and
   one with more bytes than it takes, 413. `write` sends it again in halves.
 - A host MAY answer any request 503, busy, with `Retry-After` in whole seconds, as long as it does
@@ -309,10 +313,27 @@ dropping what no longer counts once it keeps something.
 
 **Taking an entry in**, in this order:
 
-1. Reading it (`readEntry`): the checks of Entries, of the profile entry's fields and of `files`
-   [`canonical`, `shape`, `version`, `path`, `time`, `key`, `body`, `profile`, `files`,
-   `unlisted`], and a signature that is not empty [`signature`]. The signature itself is checked in
-   step 3 or 4.
+1. Reading it (`readEntry`): the checks below, in this order, the first that fails giving its code.
+   The signature itself is checked in step 3 or 4.
+
+   | The check | Code |
+   |---|---|
+   | the text is UTF-8, in its canonical spelling | [`canonical`] |
+   | it is an object | [`shape`] |
+   | `v` is 1 | [`version`] |
+   | no field but those of Entries; `folder` is a folder id | [`shape`] |
+   | `path` is as Folders says | [`path`] |
+   | `time` is as Entries says | [`time`] |
+   | at `profile`: no `key` | [`unlisted`] |
+   | at `profile`: no `locked` | [`shape`] |
+   | at any other path: `key` is an access key's id, 32 characters of lowercase hex | [`key`] |
+   | `body`, if any, is an object of the narrowed JSON | [`body`] |
+   | `locked`, if any, is a whole number from 1, with no `body` | [`shape`] |
+   | `files`, if any, is as Files says, and not on a delete | [`files`] |
+   | at `profile`: the body is as The profile entry says | [`profile`] |
+   | there are locked bytes when, and only when, the text has `locked` | [`shape`] |
+   | the signature is not empty | [`signature`] |
+
 2. `time ≤ now + 600,000` [`future`]. Then an entry the host holds already, by its id, is `already
    here`, before its signature is checked: the host checked the copy it holds, and another copy
    changes nothing it holds.
@@ -324,15 +345,14 @@ dropping what no longer counts once it keeps something.
    [`older`].
 5. A host MAY refuse an entry larger than it takes [`size`], or by its own choice [`refused`]. It
    MUST NOT refuse a profile entry for a folder it holds, no larger than the one it holds, so a
-   person can always update or leave. A profile entry that makes it hold a folder, the folder's
-   first or one coming back, is joining, its own choice, so joining can cost. Only after step 1 does
-   a host know whether an entry is a profile entry, and for which folder.
+   person can always leave, or make an update that does not grow. A profile entry that makes it hold
+   a folder, the folder's first or one coming back, is joining, its own choice, so joining can cost.
+   Only after step 1 does a host know whether an entry is a profile entry, and for which folder.
 
 Then it drops what no longer counts, by Which entry counts: the entry the new one replaces; on a
-profile entry after which it does not hold the folder, a delete at `profile` or one that does not
-name this host, every other entry of the folder, keeping that profile entry (The profile entry); on
-a later `start`, every entry dated before it; on an earlier `end`, what that key dated after it; and
-every file no current entry of a folder it holds names.
+profile entry after which it does not hold the folder, every other entry of the folder (The profile
+entry); on a later `start`, every entry dated before it; on an earlier `end`, what that key dated
+after it; and every file no current entry of a folder it holds names.
 
 **Taking a file in**: a declared size larger than the host takes gets 413, unread; then, in order:
 
@@ -491,8 +511,8 @@ of each step, and imports each export by the package's name, as an outside user 
 - What an ended key wrote reaches a new host only when a live key writes it again.
 - Starting again stops every entry dated before the start from counting, the person's own among
   them.
-- After a delete no host holds the counts, so a folder started again at a count it used before is
-  open to keys that held it.
+- After a delete no host holds the counts: a folder started again at a folder key's or knock key's
+  count it used before is open to keys that held it, so an app starts again past the highest.
 - Each ended key stays in the profile entry for good: about 230 bytes each.
 - A host keeps only the newest entry at each path; older history is in the app's copies, or
   nowhere.
@@ -503,7 +523,8 @@ of each step, and imports each export by the package's name, as an outside user 
   entries locked with it.
 - No forward secrecy: a folder key that leaks opens every entry locked with it that a host or a copy
   still holds.
-- A locked entry and a locked file show their size and when they came, never what they are.
+- A locked entry shows that it exists, its path, its time and its size, and a locked file its size:
+  never what they are.
 - A file is only as true as its hash: a host checks the hash and the size, never the type.
 - A host sees which folders each reader asks for, and, like anyone on the path, each request's
   network address and time, which can link a reader's reads, and a writer's folders, to each other.
@@ -515,25 +536,7 @@ of each step, and imports each export by the package's name, as an outside user 
 
 ## FAQ
 
-**Why does a folder live at its main key, not at its profile id?**
-A host checks signatures and no proof. With the folder id the main key's public key, a host checks a
-profile entry from the entry alone; a profile id is a claim only a verification proof backs, and
-readers check that (Proofs).
-
-**Why are public keys and notes text in the profile entry, not bytes beside it?**
-Bytes would save little (What it costs), and every reader would need a map from the text's list to
-the bytes. Text keeps one place to read.
-
-**Why do files sit beside the body, not in it?**
-A locked entry must name its files outside its lock, so hosts know which bytes to keep. Putting
-`files` beside `body` for every entry gives hosts one place to read, and leaves the body wholly the
-writer's, with no field the standard reserves inside a market's body.
-
-**Why is the knock key `{ count, key? }`?**
-Counts only go up (Updates), so a folder that took knocks cannot drop the field to stop. It moves to
-the next count with no `key` instead, and a merge still takes the higher count.
-
-**Why does a host take a folder's first profile entry as it comes, even an old one?**
-It has nothing to compare it with. An old one planted at a host the folder never named does not
-name that host, so the host does not hold the folder: it keeps that profile entry and nothing else,
-no other entry and no file, those it names included.
+**Why do the update rules pass a folder's first profile entry, even an old one?**
+A host has nothing to compare it with. An old one planted at a host the folder never named does not
+name that host, so the host does not hold the folder: it keeps that one entry, and takes and serves
+nothing else of it (The profile entry).

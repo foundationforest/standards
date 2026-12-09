@@ -25,21 +25,8 @@ profiles are theirs. This README is the standard; the library in `src/` follows 
 | **Facts proof** | These facts are in what a verifier signed for the seed behind this profile id, made for you now, from this folder | Anywhere; the main way is a message's body | The reader it is made for |
 
 Anyone with a verifier key can sign for people, and whoever does is a verifier. From one signature,
-the person's device makes as many proofs as they want, and only it can: each takes the proof secret,
-the only secret a proof ever takes, made from the seed ([keys](../keys/README.md#the-recipe)). The
-main way, end to end:
-
-```mermaid
-flowchart LR
-  N["Number at a verifier"] -->|"sent once"| V["Verifier"]
-  V -->|"signs"| S["Verifier's signature,<br>facts list beside it"]
-  S -->|"kept, locked, in"| P["The person's<br>Profiles folder"]
-  S -->|"proves, for one profile"| VP["Verification proof"]
-  S -->|"proves, for one reader"| FP["Facts proof"]
-  VP -->|"an entry in"| F["That profile's folder:<br>anyone checks it"]
-  VP -->|"or, made for one reader,<br>sent in a message to"| R["That reader,<br>who checks it"]
-  FP -->|"sent in a message to"| R
-```
+the person's device makes as many proofs as they want, and only it can: each takes the proof secret
+([keys](../keys/README.md#the-recipe)).
 
 ### Numbers and spellings
 
@@ -52,29 +39,31 @@ flowchart LR
 - **In JSON**, a number is decimal text with no leading zeros, below `BN254_R`; bytes are base64url
   without padding; a time is whole milliseconds since 1970. A reader refuses any field of the
   standard's in any other spelling.
-- **A proof** is its three points whole, 256 bytes: eight 32-byte big-endian numbers in the order
-  Ethereum's and Solana's BN254 precompiles read, each G2 pair's imaginary part first. A coordinate
-  at or above BN254's base field (`BN254_P`) is refused: snarkjs would read it as the same point in
-  other bytes.
+- **A proof** is a Groth16 proof's three points whole, 256 bytes: eight 32-byte big-endian numbers
+  in the order Ethereum's and Solana's BN254 precompiles read, each G2 pair's imaginary part first.
+  A coordinate at or above BN254's base field (`BN254_P`) is refused: snarkjs would read it as the
+  same point in other bytes.
 
 ### The verifier key
 
 EdDSA-Poseidon on Baby Jubjub: the kind of signature circomlib's `EdDSAPoseidonVerifier` checks
 inside a proof, cheaply.
 
-- **Its secret** is 32 bytes, random or derived from the verifier's own secret; `verifierKey` makes
-  the key from them. Its scalar is their lowest 250 bits, read big-endian, and is never 0; Baby
-  Jubjub's prime subgroup order l is above 2^250, so it needs no reduction.
+- **Its secret** is a scalar from 1 to below l, Baby Jubjub's prime subgroup order. How a verifier
+  makes it is its own. `verifierKey` takes 32 bytes, random or derived from the verifier's own
+  secret, and uses their lowest 250 bits, read big-endian, which need no reduction since l is above
+  2^250; it throws where they are 0.
 - **The key** is A, the scalar times Base8, circomlib's generator of the prime-order subgroup,
   packed in 32 bytes as circomlib and zk-kit pack a point: y little-endian, the top bit set when x
   is above (`BN254_R` - 1) / 2. It is written as 64 lowercase hex characters.
 - **A reader refuses** a key that names a point off the curve, outside the prime-order subgroup, or
   the identity.
-- **It signs a number** below `BN254_R`. Its nonce r is the SHA-512 of the scalar and the number,
-  each 32 bytes little-endian, read little-endian, mod l, so the same number always gets the same
-  signature; a check cannot tell, and takes a signature made with another r too. Then
-  `R8 = r·Base8`, `hm = Poseidon(R8x, R8y, Ax, Ay, the number)` and `S = r + 8·hm·scalar mod l`, so
-  that `S·Base8 = R8 + 8·hm·A`, the equation zk-kit and circomlib check.
+- **It signs a number** below `BN254_R`, with a nonce r: `R8 = r·Base8`,
+  `hm = Poseidon(R8x, R8y, Ax, Ay, the number)` and `S = r + 8·hm·scalar mod l`, so that
+  `S·Base8 = R8 + 8·hm·A`, the equation zk-kit and circomlib check. How a verifier makes r is its
+  own, and a check takes any. The library's is the SHA-512 of the scalar and the number, each 32
+  bytes little-endian, read little-endian, mod l, so from it the same number gets the same
+  signature.
 - **A signature** is 64 bytes, as zk-kit packs it: R8 packed as a key is, then S in 32 bytes
   little-endian, below l; 86 characters in base64url.
 
@@ -84,8 +73,9 @@ A verifier signs a person's facts as one number, the facts number, made from a l
 sign any other number below `BN254_R` instead, and then no fact can be shown.
 
 - **A fact** is a name, a value and a salt. The name and the value are text, taken as their hashes.
-  The salt is a random number below `BN254_R`, which the verifier draws for each fact
-  (`newFact`), so the facts number says nothing to someone who can guess the rest of the list.
+  The salt is a number below `BN254_R` that nobody else can predict, so the facts number says
+  nothing to someone who can guess the rest of the list: a verifier draws it, as `newFact` does, or
+  derives it.
 - **A leaf** is `Poseidon(name, value, salt)`. The list's leaves, in order, then 0s, fill the 256
   leaves of a tree of depth 8, each node `Poseidon(left, right)`; its root is the facts number
   (`factsNumber`). A list holds up to 256 facts.
@@ -95,8 +85,6 @@ sign any other number below `BN254_R` instead, and then no fact can be shown.
 ### The verifier's signature
 
 - **The number at a verifier** is `Poseidon(proof secret, name hash)` (keys/'s `verifierNumber`).
-  The device sends it once: the verifier learns nothing else made from the seed, and sees the same
-  number each time for that person.
 - **What it signs** is `Poseidon(name hash, number, facts number)` (`signPerson`). It hashes these
   itself, its name hash first, and never signs a raw number handed to it, so nothing it signs for
   another purpose passes as one of these.
@@ -139,9 +127,10 @@ reader and this time*.
 
 - The label hash is public, though the profile id already fixes it, so that the proof's public
   numbers name their label on their own.
-- **Made for** is one number (`madeForOf`): the hash of the canonical JSON (RFC 8785) of
-  `{ "folder" }`, for a proof kept in that folder, or of `{ "folder", "time", "to" }`, for one made
-  for one reader at one time. `folder` is the folder id the seed gives for the label
+- **Made for** is one number (`madeForOf`): the text's hash, by `textHash`, of the canonical JSON
+  (RFC 8785) of `{ "folder" }`, for a proof kept in that folder, or of
+  `{ "folder", "time", "to" }`, for one made for one reader at one time. `folder` is the folder id
+  the seed gives for the label
   ([keys](../keys/README.md#the-main-key)); the library names no other. `to` is any text the reader
   knows as itself; the main way is the reader's folder id. One number holds all three: a reader
   works out every public number itself, so more would show it nothing more, and a folder id, 32
@@ -162,8 +151,7 @@ reader and this time*.
   the proof holds; `{ unknownVersion }` for a version it does not know, so an app can say "update"
   and not "false"; and `null` for anything else, a copy in another folder included. A profile is
   verified, for a reader, when an entry under `proof/verification/` holds for a key that reader
-  trusts. What is verified is a profile id: the same profile id in two folders is still one profile
-  id, and nobody but whoever holds its proof secret can make a proof for it, for any folder.
+  trusts. What is verified is a profile id, not a folder (Limits).
 - **Made for one reader at one time** (`verificationProofFor`), it travels as a facts proof does;
   the main way is as a message's body. A person sends one, instead of keeping one in the folder, when
   they want that reader alone to see that a verifier signed for them: an entry in the folder shows it
@@ -178,9 +166,9 @@ reader and this time*.
   sender), that folder's label, whom the reader knows itself as, and `oldest`, the oldest time it
   accepts. When the proof holds, it gives back `{ key, name, profileId, version, time, to, proof }`
   as the body has them; otherwise `{ unknownVersion }` or `null`, as `checkVerificationProof` does.
-  Shown to another reader, from another folder, or older than `oldest`, it fails. The time is the
-  maker's word and may be ahead: the check refuses only one older than `oldest`, so a reader that
-  cares compares the time it gets back with its own clock.
+  Shown to another reader, from another folder, or older than `oldest`, it fails; a time ahead
+  passes (Limits). Either check skips a field of the body it does not know, and does not give it
+  back.
 - `verificationProof` and `verificationProofFor` refuse a signature for another proof secret or
   name, and one its key did not sign, before proving anything.
 
@@ -229,14 +217,13 @@ proves, and: *these facts are in what that verifier signed*.
 
 ### The setups
 
-A Groth16 proof needs a setup, made once for its circuit: whoever knows all of its secret randomness
-could make a false proof. Each proof has its own, in `proof/<name>/setup/`.
+A Groth16 proof needs a setup, made once for its circuit (Limits). Each proof has its own, in
+`proof/<name>/setup/`.
 
 - **Phase 1** is public: PSE's Perpetual Powers of Tau, `ppot_0080_16.ptau`, pinned by SHA-256,
   the same file for both proofs.
-- **Phase 2** is one contribution, made once by one party with `proof/setup.sh <name>`. One-party
-  setups are what there is today; a public setup ceremony is planned once the circuits stop
-  changing.
+- **Phase 2** is one contribution, made once by one party with `proof/setup.sh <name>`; a public
+  setup ceremony is planned once the circuits stop changing.
 - **Committed:** the proving key, the witness generator (the program that works out a proof's
   private numbers), the proof check key
   (`verification-key.json`, and the same in `src/<name>-key.ts`), and `setup.json`
@@ -299,9 +286,9 @@ console.log(await checkVerificationProof({ path, body, ...shown })) // { key: ve
 // The same, made for one reader, now; and one fact, made for them too.
 const time = Date.now()
 const now = await verificationProofFor({ seed, signature, label, time, to: 'the reader', artifacts: setup('verification') })
-// The reader refuses one older than a minute. The time is the maker's word and may be ahead, so a
-// reader that cares also compares the time it gets back with its own clock.
-console.log(await checkVerificationProofFor({ body: now, ...shown, to: 'the reader', oldest: time - 60_000 })) // now.verificationProof
+// The check refuses one older than a minute; the reader, one dated ahead of its own clock (Limits).
+const got = await checkVerificationProofFor({ body: now, ...shown, to: 'the reader', oldest: time - 60_000 })
+console.log(got && 'time' in got && got.time <= Date.now() ? got : null) // now.verificationProof
 const facts = await factsProof({ seed, signature, label, show: [{ name: 'city', value: 'Lima' }], time, to: 'the reader', artifacts: setup('facts') })
 console.log(await checkFactsProof({ body: facts, ...shown, to: 'the reader', oldest: time - 60_000 })) // facts.factsProof
 ```
@@ -313,7 +300,7 @@ The proofs are async; signing and checking a signature are not.
 ```
 npm ci && npm run build   # at the root: every package
 cd verifiers
-npm run fetch             # both setups' committed files, hash-checked
+npm run fetch             # downloads nothing: checks both setups' committed files by their hashes
 npm run compile           # needs circom 2.2.3: are these the circuits the setups were made for?
 npm run check             # type-check
 npm test                  # Node 22.18 or later
@@ -326,14 +313,17 @@ signatures against zk-kit's and `test/vectors.json`; runs with no `Buffer`; and 
 
 ## Promises
 
+Each holds while the setup holds: one party made it, and whoever kept its secret could make a false
+proof (Limits).
+
 - A verification proof holds only when that key signed, under that name, for the number the
   prover's proof secret gives at that name, only for that profile id, and only for the folder it
   names.
 - It shows its profile id, which key and name signed, and what it was made for, and nothing else:
   not the number, the signature, the facts, or the person's other profiles.
 - A facts proof shows only facts that verifier signed, and holds only from the folder, and for the
-  reader and the time, it was made for.
-- A verifier learns one number per person and nothing else made from the seed.
+  reader and the time, it was made for. The time is the maker's word (Limits).
+- A verifier learns one number per seed and nothing else made from the seed.
 - Nothing in these proofs links two of a person's profiles, beyond the facts the person chooses to
   show.
 
@@ -350,7 +340,8 @@ signatures against zk-kit's and `test/vectors.json`; runs with no `Buffer`; and 
   before the leak from one made after.
 - A shown fact stays shown: the reader can keep it and pass the proof on, though the proof still
   names the reader it was made for.
-- The time in made for is the maker's own word.
+- The time in made for is the maker's own word, and may be ahead: a check refuses only one older
+  than `oldest`, so a reader that cares compares the time it gets back with its own clock (Use it).
 - A person who loses the facts list beside a signature can no longer show its facts, though the
   verification proof still holds.
 - A verifier that signs few people narrows whose profile a proof is: a proof under its key says the

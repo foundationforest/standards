@@ -16,7 +16,10 @@
 //
 // Copies of one entry, from several hosts, share its id but may not share its signature: the id
 // covers the text and the locked bytes, not the signature. So each copy is kept, and an id counts
-// when any copy of it checks: a copy that does not check never stands in for one that does.
+// when any copy of it checks: a copy that does not check never stands in for one that does. Whoever
+// holds a key can sign the same bytes twice, so two copies can both check: the view then keeps the
+// one whose signature's bytes sort first, whatever order they came in. Either is the same entry;
+// the order only makes the view's bytes a function of the set too.
 
 import { type Entry, MAX_FUTURE_MS, PROFILE_PATH, checkProfileSignature, checkSignedBy, isDelete, isNewer } from './entry.ts'
 import { bytesOf } from './bytes.ts'
@@ -56,8 +59,12 @@ function signedBy(e: Entry, signing: string): boolean {
 
 const newestFirst = (a: Entry, b: Entry) => (isNewer(a, b) ? -1 : isNewer(b, a) ? 1 : 0)
 
-/** Two copies of one entry with the same signature bytes: one is enough to check. */
-const sameSignature = (a: Entry, b: Entry) => a.signature.length === b.signature.length && a.signature.every((byte, i) => byte === b.signature[i])
+/** Copies of one entry in one order, whatever order they came in: by their signatures' bytes, the shorter first where one starts the other. */
+function bySignature(a: Entry, b: Entry): number {
+  const length = Math.min(a.signature.length, b.signature.length)
+  for (let i = 0; i < length; i++) if (a.signature[i] !== b.signature[i]) return a.signature[i]! - b.signature[i]!
+  return a.signature.length - b.signature.length
+}
 
 export function viewFolder(folder: string, entries: Iterable<Entry>, now: number): View {
   const ignored = new Map<string, Ignored>()
@@ -73,8 +80,10 @@ export function viewFolder(folder: string, entries: Iterable<Entry>, now: number
     byPath.set(e.fields.path, ids)
     const copies = ids.get(e.id) ?? []
     ids.set(e.id, copies)
-    if (!copies.some((c) => c === e || sameSignature(c, e))) copies.push(e)
+    // Two copies with the same signature bytes: one is enough to check.
+    if (!copies.some((c) => c === e || bySignature(c, e) === 0)) copies.push(e)
   }
+  for (const ids of byPath.values()) for (const copies of ids.values()) copies.sort(bySignature)
   /** Each id at a path, newest first, with its copies. */
   const newest = (ids: Map<string, Entry[]> | undefined) => [...(ids?.values() ?? [])].sort((a, b) => newestFirst(a[0]!, b[0]!))
   const current = new Map<string, Entry>()
