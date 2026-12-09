@@ -18,7 +18,9 @@ brackets is the error a refusal gives (`CODES`, in `src/codes.ts`, for apps to i
 
 A folder is every entry signed for one main key, one current entry per path. Its id, the **folder
 id**, is the main key's public key ([keys](../keys/README.md#the-main-key)), 32 bytes in base58: no
-sign-up, no registry. Anyone who knows it reads the folder, at the hosts its profile entry names.
+sign-up, no registry. It is not a profile id, so a host checks a profile entry from the entry alone;
+a profile id is a claim only a verification proof backs, which readers check (Proofs). Anyone who
+knows the folder id reads the folder, at the hosts its profile entry names.
 
 | Path | What it holds | Written by |
 |---|---|---|
@@ -126,7 +128,8 @@ folder; it is the one body every host reads.
   text. Nothing checks that it belongs to this folder; a verification proof carries its own profile
   id and names its folder, and a reader checks it for the label stated here (Proofs).
 - **`knock`** is the folder's knock key ([keys](../keys/README.md#knock-keys-and-folder-keys)): its
-  count, and its public encryption key while the folder takes knocks. Its secret, the knock secret,
+  count, and its public encryption key while the folder takes knocks; counts only go up (Updates),
+  so a folder that took knocks cannot drop the field to stop. Its secret, the knock secret,
   opens knocks. The knock key and the rights `read-conversations` and `write-conversations` (Access
   keys) are for conversations, which [conversations](../conversations/README.md) explains.
   **`folderKey`** is the count of the current folder key, the one new entries are locked with.

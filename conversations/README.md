@@ -125,8 +125,9 @@ A knock on the wire is two blocks:
 - **Removing.** The same key removes a knock by a request it signs,
   `{ v, folder, key, time, request: "remove", knock }`. It closes the knock id at that host: no
   knock or flag with it is taken there again. The id of a knock the host held stays closed for good;
-  a host MAY keep only the latest closed ids of knocks it never held, saying how many. Naming the
-  request in what is signed keeps a copied list request from removing anything.
+  a host MAY keep only the latest closed ids of knocks it never held, and says how many where it
+  describes itself ([hosts](../hosts/README.md#hosts)). Naming the request in what is signed keeps a
+  copied list request from removing anything.
 - A host drops a folder's knocks when the folder leaves it, or on a delete at `profile`
   ([hosts](../hosts/README.md#the-profile-entry)); a later `start` drops none. What it closed stays
   closed, and when the folder comes back, members knock again.
