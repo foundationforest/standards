@@ -352,9 +352,9 @@ by the package's name, as an outside user does, from `dist/`.
 - An item's signed text names its conversation, not its place in it: whoever holds the key, or the
   host itself, can add the same signed text again later, at a new number, and it counts again as that
   member's, under whatever came just before it.
-- A list request names no host: a host that sees one can send it to the folder's other hosts within
-  its window and read the folder's knock list there, its ids, times and flags, though not what the
-  knocks say.
+- A list or remove request names no host: a host that sees one can send it to the folder's other
+  hosts within its window, and there read the folder's knock list, its ids, times and flags, though
+  not what the knocks say, or remove the same knock.
 - Whoever holds a conversation's key reads and writes it, and knocks its members: a member taken
   out, or the holder of an ended key, can until the others continue in a new conversation, and can
   add items and knocks the host may charge for.
