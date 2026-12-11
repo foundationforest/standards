@@ -44,9 +44,10 @@ const mine = await Promise.all(labels.slice(0, 3).map(async (l, i) => ({ profile
 const reports = (count: number, named = labels) => listBytes(index, { kind: 'reports', lines: [...mine, ...strangers(count, 1)], time, days: 30, labels: named })
 const people = { profileId: await profileId(seed, 'people'), numbers: [80, 3, 12] }
 const trust = (count: number) => listBytes(index, { kind: 'trust', lines: [people, ...strangers(count, 3)], time, days: 30 })
-const shown = { folder: base58.encode((await mainKey(seed, label)).publicKey), label }
+const shown = { folder: base58.encode((await mainKey(seed, label)).publicKey), label, profileId: await profileId(seed, label) }
 
-// One proof, for the peak memory of a process that makes it and nothing else: one slice of four.
+// One proof, for the peak memory of a process that makes it and nothing else: one slice of four,
+// a first slice, taking in 0 and passing on a hidden sum.
 const once = process.argv.indexOf('--prove-once')
 if (once >= 0) {
   const [what, threads] = [process.argv[once + 1], process.argv[once + 2]]
@@ -58,7 +59,7 @@ if (once >= 0) {
   const madeFor = madeForOf(shown.folder)
   if (what === 'reports') {
     const list = readList(reports(1000, labels.slice(0, 4)), index.key)
-    await fullProve(reportsInput(secret, list, { slice: labels.slice(0, 4), label, profileId: id, madeFor }).input, setup('reports').wasm, setup('reports').zkey, undefined, undefined, options)
+    await fullProve(reportsInput(secret, list, { slice: labels.slice(0, 4), label, profileId: id, madeFor, sumIn: 0n, blindIn: 0n, blindOut: 1n }).input, setup('reports').wasm, setup('reports').zkey, undefined, undefined, options)
   } else {
     const list = readList(trust(1000), index.key)
     await fullProve(trustInput(secret, list, { from: 'people', label, profileId: id, madeFor }).input, setup('trust').wasm, setup('trust').zkey, undefined, undefined, options)

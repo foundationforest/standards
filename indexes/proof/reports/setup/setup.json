@@ -4,7 +4,7 @@
   "made": "2026-12-11",
   "circuit": {
     "file": "reports.circom",
-    "constraints": 26082
+    "constraints": 26562
   },
   "circom": {
     "version": "2.2.3",
@@ -23,24 +23,24 @@
   },
   "phase2": {
     "contributions": 1,
-    "contributionHash": "ff160a518ae132ca78c2b551ec3b0fe7924f235e774fac4aabb873f3cd15c2c6688f260272f91b56c361d89f472f164f0d2ad7cec49de97b4207bffc26190eaf"
+    "contributionHash": "1504ae77e22117b8dc0ac65cb2f43744f42d650e1fe7388206ac8c56417808ece749cea4861b7455de927b7e51c912b2f3dae4e21fd884981ada6705d8670c68"
   },
   "r1cs": {
-    "bytes": 11481808,
-    "sha256": "ea15978706142aae4f29695f1b6b86234efa4477f092197972a5de94906ae5aa"
+    "bytes": 11710636,
+    "sha256": "760b7313f6edf929ded6c2a8f7a4f1c3b55d26b76056def0b4368c585ed52bde"
   },
   "files": {
     "reports.zkey": {
-      "bytes": 15533355,
-      "sha256": "1bdee076f2b8030599180e2482f74316a1582d87ef54ee5342dfdb2116b8d682"
+      "bytes": 15772439,
+      "sha256": "9ed8691f98489dfb34553f748028503c0a40b91eb9156b29aa962cd72918beac"
     },
     "reports.wasm": {
-      "bytes": 2961183,
-      "sha256": "c0040d69f0b909a0c490e77008082bc399b202399902392884cb96c08eafc6d4"
+      "bytes": 2963671,
+      "sha256": "86531815026b81076de0245c72774f14c111e5ccf02bc458940da00f515d2abd"
     },
     "verification-key.json": {
-      "bytes": 3840,
-      "sha256": "d8aa87996a1bbe3e1223c3708219e167fcd64296f573b11fd3f6db098e99f926"
+      "bytes": 4025,
+      "sha256": "2fd035da1a06a016a6576a84e31a8bd79f12e2f66fda663e035ee735f5c732f0"
     }
   }
 }

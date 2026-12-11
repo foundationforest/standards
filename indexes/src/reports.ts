@@ -3,20 +3,23 @@
 // this is shown on is mine." Groth16 on BN254; the circuit is proof/reports/reports.circom.
 //
 // The labels are the ones the index's signing names, in order, REPORTS_SLOTS a proof: one proof, a
-// slice, for each REPORTS_SLOTS of them, the last filled with blanks. Made for the folder of the
-// profile it is shown on, it is kept there at proof/reports/<index key>:
-//   body: { signing, profileId, version, slices: [{ total, proof }, …] }
-// It carries no folder and no label: a reader takes the folder from where it read the entry, and the
-// label from that folder's profile entry.
+// slice, for each REPORTS_SLOTS of them, the last filled with blanks. Each slice adds its counts to
+// the hidden sum the slice before passed on, Poseidon(sum, blind), from Poseidon(0, 0) to
+// Poseidon(total, 0), so the entry shows the total and nothing of any one slice. Made for the
+// folder of the profile it is shown on, it is kept there at proof/reports/<index key>:
+//   body: { signing, version, total, slices: [{ hiddenSum, proof }, …, { proof }] }
+// It carries no folder, no label and no profile id: a reader takes the folder from where it read
+// the entry, the label from that folder's profile entry, and the profile id from a verification
+// proof it trusts.
 
-import { TEXT, profileId, profileIdNumber } from '@foundationforest/keys'
+import { BN254_R, TEXT, profileId, profileIdNumber } from '@foundationforest/keys'
 import { bytesOf } from '@foundationforest/hosts'
 import { type Artifacts, type UnknownVersion, madeForOf } from '@foundationforest/verifiers'
 import { poseidon2 } from 'poseidon-lite/poseidon2'
 import { poseidon4 } from 'poseidon-lite/poseidon4'
 import { poseidon8 } from 'poseidon-lite/poseidon8'
 import { keyBytes } from './key.ts'
-import { BOUND, type List } from './list.ts'
+import { type List } from './list.ts'
 import { holds, isProof, prove } from './proof.ts'
 import { REPORTS_PROOF_KEY } from './reports-key.ts'
 import { folderFor, hashNumber, secretNumber } from './secret.ts'
@@ -38,20 +41,21 @@ export const REPORTS_SLOTS = 4
 export type ReportsBody = {
   /** The signing it was made on: its bytes in base64url without padding. */
   signing: string
-  /** The profile id of the profile it is shown on, in base58. */
-  profileId: string
   /** The name of the circuit and setup it was made with. */
   version: string
-  /** One for each REPORTS_SLOTS of the signing's labels, in order: their total, and the proof. */
-  slices: Array<{ total: number; proof: string }>
+  /** The reports on the person's profiles under the signing's labels, added up. */
+  total: number
+  /**
+   * One for each REPORTS_SLOTS of the signing's labels, in order: the hidden sum it passes on, as
+   * decimal text, for each but the last, whose is Poseidon(total, 0); and the proof.
+   */
+  slices: Array<{ hiddenSum?: string; proof: string }>
 }
 
 /** What a reader learns from a reports proof that holds. */
 export type Reports = {
   /** The index key that signed the list. */
   key: string
-  /** The profile id of the profile it is shown on. */
-  profileId: string
   /** The reports on the person's profiles under the labels, added up. */
   total: number
   /** The labels walked, as the signing names them. */
@@ -77,32 +81,55 @@ export function slicesOf(labels: string[], slots = REPORTS_SLOTS): string[][] {
   return out
 }
 
+/** A blind: 31 random bytes as a number, so always below BN254's order, fresh each time. */
+function blind(): bigint {
+  return crypto.getRandomValues(new Uint8Array(31)).reduce((n, b) => (n << 8n) | BigInt(b), 0n)
+}
+
+/** A hidden sum in its one spelling: decimal text, no leading zeros, below BN254's order. */
+function hiddenSumOf(text: unknown): bigint {
+  if (typeof text !== 'string' || !/^(0|[1-9][0-9]{0,76})$/.test(text) || BigInt(text) >= BN254_R) {
+    throw new Error("a hidden sum is decimal text below BN254's order")
+  }
+  return BigInt(text)
+}
+
 /**
  * What the reports proof's circuit takes for one slice, and the public numbers it gives, in the
- * circuit's order: total, labels, root, profile id, label hash, made for. Nothing is checked:
- * `reportsProof` checks first; this is exported for tests that drive the circuit themselves.
+ * circuit's order: before, after, labels, root, profile id, label hash, made for. `sumIn` is the
+ * sum the slice takes in, `blindIn` the blind that hid it and `blindOut` the one that hides what it
+ * passes on; `counted` is the slice's own counts. Nothing is checked: `reportsProof` checks first;
+ * this is exported for tests that drive the circuit themselves.
  */
 export function reportsInput(
   secret: bigint,
   list: Pick<List, 'root' | 'lookup'>,
-  input: { slice: string[]; label: string; profileId: bigint; madeFor: bigint; slots?: number },
-): { input: Record<string, unknown>; publicNumbers: bigint[]; total: number } {
+  input: { slice: string[]; label: string; profileId: bigint; madeFor: bigint; sumIn: bigint; blindIn: bigint; blindOut: bigint; slots?: number },
+): { input: Record<string, unknown>; publicNumbers: bigint[]; counted: number; before: bigint; after: bigint } {
   const slots = input.slots ?? REPORTS_SLOTS
   const hashes = [...input.slice.map((label) => hashNumber(TEXT.profile(label))), ...Array<bigint>(slots - input.slice.length).fill(0n)]
   // Each slot's profile id, as the circuit works it out from its label hash, a blank's too: it is
   // looked up like any other, and counts 0.
   const found = hashes.map((hash) => ({ hash, ...list.lookup(poseidon2([secret, hash])) }))
-  const total = found.reduce((sum, f) => sum + (f.listed && f.hash !== 0n ? f.leaf.numbers[0]! : 0), 0)
+  const counted = found.reduce((sum, f) => sum + (f.listed && f.hash !== 0n ? f.leaf.numbers[0]! : 0), 0)
   const labelHash = hashNumber(TEXT.profile(input.label))
   const labels = labelsNumber(input.slice, slots)
+  const { sumIn, blindIn, blindOut } = input
+  const before = poseidon2([sumIn, blindIn])
+  const after = poseidon2([(sumIn + BigInt(counted)) % BN254_R, blindOut])
   return {
     input: {
+      before,
+      after,
       labels,
       root: list.root,
       profileId: input.profileId,
       labelHash,
       madeFor: input.madeFor,
       secret,
+      sumIn,
+      blindIn,
+      blindOut,
       slotLabels: hashes,
       leafNumbers: found.map((f) => f.leaf.number),
       leafNexts: found.map((f) => f.leaf.next),
@@ -110,8 +137,10 @@ export function reportsInput(
       pathIndices: found.map((f) => f.index),
       pathSiblings: found.map((f) => f.siblings),
     },
-    publicNumbers: [BigInt(total), labels, list.root, input.profileId, labelHash, input.madeFor],
-    total,
+    publicNumbers: [before, after, labels, list.root, input.profileId, labelHash, input.madeFor],
+    counted,
+    before,
+    after,
   }
 }
 
@@ -127,24 +156,37 @@ export async function reportsProof(input: { seed: Uint8Array; list: List; label:
   const secret = await secretNumber(seed)
   const id = await profileId(seed, label)
   const madeFor = madeForOf(await folderFor(seed, label))
+  const cut = slicesOf(list.labels)
   const slices: ReportsBody['slices'] = []
-  for (const slice of slicesOf(list.labels)) {
-    const made = reportsInput(secret, list, { slice, label, profileId: profileIdNumber(id), madeFor })
-    slices.push({ total: made.total, proof: await prove(made.input, made.publicNumbers, input.artifacts) })
+  let sum = 0n
+  let blindIn = 0n
+  for (const [i, slice] of cut.entries()) {
+    // Each hidden sum but the last gets a blind of its own, fresh for this proof, never worked out
+    // from the seed: proofs on one signing in two of the person's folders would otherwise carry the
+    // same hidden sums, and tie the two profiles together. The last is 0: the total is shown.
+    const last = i === cut.length - 1
+    const blindOut = last ? 0n : blind()
+    const made = reportsInput(secret, list, { slice, label, profileId: profileIdNumber(id), madeFor, sumIn: sum, blindIn, blindOut })
+    const proof = await prove(made.input, made.publicNumbers, input.artifacts)
+    slices.push(last ? { proof } : { hiddenSum: made.after.toString(), proof })
+    sum += BigInt(made.counted)
+    blindIn = blindOut
   }
-  return { path: `${REPORTS_PATH}/${list.key}`, body: { signing: list.signing, profileId: id, version: REPORTS_VERSION, slices } }
+  return { path: `${REPORTS_PATH}/${list.key}`, body: { signing: list.signing, version: REPORTS_VERSION, total: Number(sum), slices } }
 }
 
 /**
- * Does this reports proof entry hold in this folder, for this label: did the index key its path
- * names sign the list it carries, does it hold one slice for each REPORTS_SLOTS of that list's
- * labels, in order, and does each hold for its total, on that list's root, for the profile id it
- * carries, made for this folder? The folder is the one the reader read the entry in, and the label
- * is what that folder's profile entry states. Gives what it shows when it holds, `{ unknownVersion }`
- * for a version this library does not know, and null for anything else. A field of the body it
- * does not know is skipped. An old proof still holds: `time` and `days` say how old.
+ * Does this reports proof entry hold in this folder, for this label and this profile id: did the
+ * index key its path names sign the list it carries, does it hold one slice for each REPORTS_SLOTS
+ * of that list's labels, in order, each on that list's root, for this profile id, made for this
+ * folder, and do the slices' hidden sums run from 0 to the total it states? The folder is the one
+ * the reader read the entry in, the label is what that folder's profile entry states, and the
+ * profile id is the one a verification proof the reader trusts gave it, in that folder: without
+ * one, a proof from any seed holds. Gives what it shows when it holds, `{ unknownVersion }` for a
+ * version this library does not know, and null for anything else. A field of the body it does not
+ * know is skipped. An old proof still holds: `time` and `days` say how old.
  */
-export async function checkReportsProof(input: { path: string; body: unknown; folder: string; label: string }): Promise<Reports | UnknownVersion | null> {
+export async function checkReportsProof(input: { path: string; body: unknown; folder: string; label: string; profileId: string }): Promise<Reports | UnknownVersion | null> {
   try {
     const { path, body, folder, label } = input
     if (typeof path !== 'string' || !path.startsWith(`${REPORTS_PATH}/`)) return null
@@ -155,23 +197,26 @@ export async function checkReportsProof(input: { path: string; body: unknown; fo
     if (!signingBytes || !isText(label)) return null
     const signing = readSigning(signingBytes, keyBytes(key))
     if (signing.kind !== 'reports') return null
-    const id = profileIdNumber(body.profileId as string)
+    const id = profileIdNumber(input.profileId)
+    const total = body.total
+    if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) return null
     const slices = slicesOf(signing.labels)
     const shown = body.slices
     if (!Array.isArray(shown) || shown.length !== slices.length) return null
     const labelHash = hashNumber(TEXT.profile(label))
     const madeFor = madeForOf(folder)
-    let total = 0
+    // The hidden sums run from Poseidon(0, 0), which the first slice takes in, through each one the
+    // entry states, which the next slice takes in, to Poseidon(total, 0), which the last passes on.
+    let before = poseidon2([0n, 0n])
     for (const [i, slice] of slices.entries()) {
       const one = shown[i]
       if (!isObject(one) || !isProof(one.proof)) return null
-      const sum = one.total
-      if (!Number.isSafeInteger(sum) || (sum as number) < 0 || (sum as number) > REPORTS_SLOTS * (BOUND - 1)) return null
-      const publicNumbers = [BigInt(sum as number), labelsNumber(slice), signing.root, id, labelHash, madeFor]
+      const after = i === slices.length - 1 ? poseidon2([BigInt(total), 0n]) : hiddenSumOf(one.hiddenSum)
+      const publicNumbers = [before, after, labelsNumber(slice), signing.root, id, labelHash, madeFor]
       if (!(await holds(REPORTS_PROOF_KEY, publicNumbers, one.proof))) return null
-      total += sum as number
+      before = after
     }
-    return { key, profileId: body.profileId as string, total, labels: signing.labels, time: signing.time, days: signing.days }
+    return { key, total, labels: signing.labels, time: signing.time, days: signing.days }
   } catch {
     return null
   }

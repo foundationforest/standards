@@ -34,9 +34,9 @@ makes the proofs: each takes the proof secret ([keys](../keys/README.md#the-reci
 - **A profile id's number** in a list is its lowest 252 bits. A profile id takes 254 bits, and
   circomlib's comparators take numbers no wider than 252. Two profile ids with one number would
   share a line: finding two takes about 2^126 hashes, and an app refuses a list that holds both.
-- **In JSON**, a number a list holds and a total are whole numbers; a root is decimal text with no
-  leading zeros; bytes are base64url without padding; a time is whole milliseconds since 1970. A
-  reader refuses any field of the standard's in any other spelling.
+- **In JSON**, a number a list holds and a total are whole numbers; a root and a hidden sum are
+  decimal text with no leading zeros; bytes are base64url without padding; a time is whole
+  milliseconds since 1970. A reader refuses any field of the standard's in any other spelling.
 
 ### The index key
 
@@ -94,18 +94,18 @@ which covers the first two with their lengths.
 
 ### The reports proof
 
-It proves, showing neither the proof secret nor which profile ids it counts: *for each of these
-labels, the profile my proof secret gives under it: the reports this list holds on it are counted,
-0 where it holds none, and add up to this total; this profile id is the one my proof secret gives
-for this label; and I made this for this folder*.
+It proves, showing neither the proof secret, nor which profile ids it counts, nor how the reports
+split across the labels: *for each of these labels, the profile my proof secret gives under it: the
+reports this list holds on it are counted, 0 where it holds none, and add up to this total; this
+profile id is the one my proof secret gives for this label; and I made this for this folder*.
 
 [`proof/reports/reports.circom`](proof/reports/reports.circom), `Reports(4, 20)`: four slots, each
-a label.
+a label, one proof for every four labels.
 
 | | Signals |
 |---|---|
-| Private | `secret`, the proof secret as a number; for each slot, its label hash, its leaf (number, next, reports) and its path |
-| Public, in this order | `total`, what it shows; `labels`, Poseidon of the slots' label hashes, 0 for a blank slot; `root`; `profileId`, the profile id as a number; `labelHash`; `madeFor`, made for |
+| Private | `secret`, the proof secret as a number; `sumIn`, the sum the slice takes in, and `blindIn` and `blindOut`, the blinds that hide it and the one it passes on; for each slot, its label hash, its leaf (number, next, reports) and its path |
+| Public, in this order | `before` and `after`, the hidden sums the slice takes in and passes on; `labels`, Poseidon of the slots' label hashes, 0 for a blank slot; `root`; `profileId`, the profile id as a number; `labelHash`; `madeFor`, made for |
 
 1. `labels` is Poseidon of the slots' label hashes, in order: the slots walk the labels the reader
    names.
@@ -118,37 +118,48 @@ a label.
 4. The leaf answers for that number: its number at or below it, its `next` above.
 5. The slot counts the line's reports when the leaf's number is its own and the slot is not blank,
    and 0 otherwise. So a listed profile cannot pass as unlisted, and no slot counts another line.
-6. `total` is the slots' counts, added up.
+6. `before` is `Poseidon(sumIn, blindIn)`, and `after` is `Poseidon(sumIn + the slots' counts,
+   blindOut)`: the slice adds its own counts, and nothing else, to the sum it takes in.
 7. `profileId` is `Poseidon(secret, labelHash)`, as keys/ makes a profile id
    ([keys](../keys/README.md#the-profile-id)).
 8. `madeFor` is squared, in a constraint of its own: nothing else takes it, and this ties the proof
    to that one number.
 
 - **Slices.** The signing's labels, in order, four a proof, the last filled with blanks: each
-  proof is a slice, and shows its own total. A blank slot's label hash is 0, which no text hashes
-  to, and it counts 0.
+  proof is a slice. A blank slot's label hash is 0, which no text hashes to, and it counts 0.
+- **Hidden sums.** A slice shows no total of its own. It takes in a hidden sum,
+  `Poseidon(sum, blind)`, and passes on another with its own counts added: the first slice takes in
+  `Poseidon(0, 0)`, each next one what the one before passed on, and the last passes on
+  `Poseidon(total, 0)`. Nobody can find two inputs with one Poseidon hash, so the slices add up to
+  the total, each counted once, from 0. A blind is a random number, fresh for each proof and never
+  worked out from the seed: two proofs by one person, on one signing in two of their folders or on
+  two signings, share no hidden number. The circuit does not check where a blind comes from: a weak
+  one shows only its maker's own sums.
 - **Made for** is verifiers' `madeForOf` of the folder, the form for a proof kept in a folder
   ([verifiers](../verifiers/README.md#the-verification-proof)).
 - **Where it is kept:** an entry in the profile's folder at `proof/reports/<index key>`, one for each
   index key:
 
   ```
-  { "signing": <bytes>, "profileId": <profile id>, "version": "1",
-    "slices": [{ "total": <n>, "proof": <256 bytes> }, …] }
+  { "signing": <bytes>, "version": "1", "total": <n>,
+    "slices": [{ "hiddenSum": <decimal>, "proof": <256 bytes> }, …, { "proof": <256 bytes> }] }
   ```
 
-  It carries its signing, so anyone checks it without the index, and an old one still shows what
-  it showed. `version` names the circuit and setup it was made with (`REPORTS_VERSION`).
+  Each slice but the last states the hidden sum it passes on; the last passes on
+  `Poseidon(total, 0)`, which the reader works out. It carries its signing, so anyone checks it
+  without the index, and an old one still shows what it showed. `version` names the circuit and
+  setup it was made with (`REPORTS_VERSION`).
 - **A reader** takes the folder id from where it read the entry, the label from that folder's
-  profile entry, the index key from the path, and the rest from the body, and works out every
-  public number itself (`checkReportsProof`). It gets `{ key, profileId, total, labels, time, days }`
-  when every slice holds, in order, for that signing; `{ unknownVersion }` for a version it does not
-  know; and `null` for anything else, a copy in another folder included.
-- **A reader counts a total only beside a verification proof** that holds in the same folder for the
-  same profile id, under a verifier key it trusts
-  ([verifiers](../verifiers/README.md#the-verification-proof)). Whoever holds a proof secret can make
-  a reports proof for any folder, from a seed with nothing against it: the verification proof is
-  what ties the profile id to the person.
+  profile entry, the profile id from a verification proof, the index key from the path, and the
+  rest from the body, and works out every public number itself (`checkReportsProof`). It gets
+  `{ key, total, labels, time, days }` when every slice holds, in order, for that signing, and the
+  hidden sums run from 0 to the total; `{ unknownVersion }` for a version it does not know; and
+  `null` for anything else, a copy in another folder or a proof for another profile id included.
+- **The profile id comes from a verification proof** that holds in the same folder, under a
+  verifier key the reader trusts ([verifiers](../verifiers/README.md#the-verification-proof)), and
+  the check takes it as an input it needs. Whoever holds a proof secret can make a reports proof for
+  any folder, from a seed with nothing against it: the verification proof is what ties the profile
+  id to the person. So the entry carries no profile id of its own.
 - `reportsProof` refuses a trust list before proving anything.
 
 ### The trust proof
@@ -175,13 +186,12 @@ it gives under this label, another one; and I made this for this folder*.
 - **Where it is kept:** an entry in the profile's folder at `proof/trust/<index key>`:
 
   ```
-  { "signing": <bytes>, "profileId": <profile id>, "version": "1", "from": <label>,
+  { "signing": <bytes>, "version": "1", "from": <label>,
     "numbers": [<n>, <n>, <n>], "proof": <256 bytes> }
   ```
 
-- **A reader** works as for a reports proof (`checkTrustProof`), and gets
-  `{ key, profileId, from, numbers, time, days }`, `{ unknownVersion }` or `null`. It takes the
-  numbers only beside a verification proof for the same profile id, as above.
+- **A reader** works as for a reports proof (`checkTrustProof`), the profile id from a verification
+  proof included, and gets `{ key, from, numbers, time, days }`, `{ unknownVersion }` or `null`.
 - **The numbers are shown exactly** as the list holds them beside profile ids, for anyone to read.
   Where few profile ids hold them, the proof names the profile they come from (Limits).
 - `trustProof` refuses a reports list, `from` the same as the label, and a profile the list does
@@ -205,17 +215,17 @@ one-thread numbers are the nearest.
 
 | | The reports proof, one slice of 4 labels | The trust proof |
 |---|---|---|
-| Constraints | 26,082 | 6,178 |
-| The proving key, downloaded once | 15.5 MB | 3.9 MB |
+| Constraints | 26,562 | 6,178 |
+| The proving key, downloaded once | 15.8 MB | 3.9 MB |
 | The witness generator, downloaded once | 3.0 MB | 2.5 MB |
-| Making it, on all cores | about 2.2 s | about 0.7 s |
-| Making it once in a new process, its start included: all cores, one thread | 3.7 s, 7.4 s | 2.4 s, 3.5 s |
-| Memory at its most, proving once: all cores, one thread | about 395 MB, 236 MB | about 319 MB, 225 MB |
-| Checking it | about 23 ms | about 17 ms |
-| What it carries | an entry body of about 840 bytes | an entry body of about 760 bytes |
+| Making it, on all cores | about 2.0 s | about 0.7 s |
+| Making it once in a new process, its start included: all cores, one thread | 3.3 s, 7.1 s | 2.4 s, 3.5 s |
+| Memory at its most, proving once: all cores, one thread | about 399 MB, 237 MB | about 319 MB, 225 MB |
+| Checking it | about 18 ms | about 17 ms |
+| What it carries | an entry body of about 780 bytes | an entry body of about 700 bytes |
 
-For 24 labels, a reports proof is six slices: about 13.6 s to make on all cores, about 110 ms to
-check, and an entry body of about 3.1 KB.
+For 24 labels, a reports proof is six slices: about 11.7 s to make on all cores, about 80 ms to
+check, and an entry body of about 3.5 KB.
 
 | A reports list | 10,000 lines | 100,000 lines |
 |---|---|---|
@@ -262,11 +272,12 @@ const trust = readList(served.trust, index.key)
 const r = await reportsProof({ seed, list: reports, label, artifacts: setup('reports') })
 const t = await trustProof({ seed, list: trust, from: 'people', label, artifacts: setup('trust') })
 
-// A reader takes the folder id from where it read the entry, and the label from the folder's profile
-// entry; it counts what it gets only beside a verification proof for the same profile id.
-const shown = { folder: base58.encode((await mainKey(seed, label)).publicKey), label }
-console.log(await checkReportsProof({ ...r, ...shown })) // { key: index.key, profileId, total: 3, labels, time, days: 30 }
-console.log(await checkTrustProof({ ...t, ...shown })) // { key: index.key, profileId, from: 'people', numbers: [80, 3, 12], time, days: 30 }
+// A reader takes the folder id from where it read the entry, the label from the folder's profile
+// entry, and the profile id from a verification proof it trusts in that folder (verifiers'
+// checkVerificationProof); here, the one the seed gives.
+const shown = { folder: base58.encode((await mainKey(seed, label)).publicKey), label, profileId: await profileId(seed, label) }
+console.log(await checkReportsProof({ ...r, ...shown })) // { key: index.key, total: 3, labels, time, days: 30 }
+console.log(await checkTrustProof({ ...t, ...shown })) // { key: index.key, from: 'people', numbers: [80, 3, 12], time, days: 30 }
 ```
 
 The proofs and their checks are async; writing and taking in a list are not.
@@ -299,10 +310,10 @@ proof (Limits).
   names, and holds only on another of their profiles.
 - Each holds only in the folder it was made for, under the index key its path names, on the signing
   it carries.
-- Each shows only what it states: the total for each slice, or the numbers and the label they come
-  from; the labels; the profile it is shown on. Never the proof secret, nor which profile ids it
-  counted or copied from, though the numbers themselves can point at them where few profiles share
-  them (Limits).
+- Each shows only what it states: the total, or the numbers and the label they come from; the
+  labels; the profile it is shown on. Never the proof secret, nor which profile ids it counted or
+  copied from, though the numbers themselves can point at them where few profiles share them
+  (Limits).
 - Any reader checks them without asking the index, and any app makes them for any index that serves
   its lists as here: the list's bytes, the signing and the check are fixed here.
 
@@ -312,17 +323,17 @@ proof (Limits).
   make a false proof for that circuit.
 - Few profiles protect less. A trust proof shows its three numbers exactly as the public list holds
   them, so where few profile ids share them it names the profile they come from, and ties it to the
-  one it is shown on; a slice's total does the same, more weakly. The circuit cannot round: an index
+  one it is shown on; a reports total does the same, more weakly. The circuit cannot round: an index
   that wants its proofs to hide people writes coarse numbers.
 - The whole list is downloaded and built on the device, and both grow with the list: 100,000
   lines are 3.6 MB and took about 42 s on the machine measured (What one proof costs).
+- A list holds about a million lines, 2^20 - 1: more needs a deeper tree, and a new version.
 - A signing's time is the index's word, and an old proof still holds, showing its time: a reader
   compares `time + days` with its own clock.
 - A reports proof grows with the labels, one proof for every four of them, so making one takes
-  longer as markets are added: 24 labels are six proofs, about 13.6 s on four cores.
+  longer as markets are added: 24 labels are six proofs, about 11.7 s on four cores.
 - A profile with no verification proof shows no profile id, so an index cannot list it: reports
   about its folder cannot be added to a person's total. An index may still show them on that folder.
-- Each slice shows its own total, so a reader sees how the reports split across each four labels.
 - Only the labels the signing names are counted: reports under any other are in no total made on it.
 - A person verified on two seeds has two totals: a proof adds up one seed's profiles
   ([verifiers](../verifiers/README.md#limits)).
@@ -346,12 +357,11 @@ a new verification, which is each verifier's choice.
 
 **Why four labels a proof?**
 It was measured against eight, on the machine under What one proof costs, each made once on one
-thread, as a phone might, the process's start left out: four takes 26,082 constraints, a 15.5 MB
-proving key, about 5.9 s and 241 MB at its most; eight takes 51,731 constraints, a 30.7 MB proving
-key, about 10.8 s and 325 MB.
+thread, as a phone might, the process's start left out: four takes 26,562 constraints, a 15.8 MB
+proving key, about 6.0 s and 237 MB at its most; eight takes 52,211 constraints, a 30.9 MB proving
+key, about 10.9 s and 323 MB.
 Four stays close to verifiers' facts proof (22,917 constraints, a 14.0 MB key), and 24 labels take
-about as long either way, in six proofs or three. Eight would show half as many totals, at twice the
-download.
+about as long either way, in six proofs or three.
 
 **What happens when an index adds labels?**
 Its next signing names them, and a proof made on it walks them all. A proof made on an older

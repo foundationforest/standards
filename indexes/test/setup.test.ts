@@ -15,7 +15,7 @@ test('the proof check keys in the library are the committed ones', () => {
   const trust = JSON.parse(read('../proof/trust/setup/verification-key.json'))
   assert.deepEqual(REPORTS_PROOF_KEY, reports)
   assert.deepEqual(TRUST_PROOF_KEY, trust)
-  assert.equal(reports.nPublic, 6, 'the total, the labels, the root, the profile id, the label hash, made for')
+  assert.equal(reports.nPublic, 7, 'the hidden sums before and after, the labels, the root, the profile id, the label hash, made for')
   assert.equal(trust.nPublic, 8, 'three numbers, the hash of the label they come from, the root, the profile id, the label hash, made for')
   for (const name of ['reports', 'trust']) {
     const setup = JSON.parse(read(`../proof/${name}/setup/setup.json`))

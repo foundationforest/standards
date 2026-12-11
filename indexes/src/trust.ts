@@ -3,10 +3,11 @@
 // BN254; the circuit is proof/trust/trust.circom.
 //
 // Made for the folder of the profile it is shown on, it is kept there at proof/trust/<index key>:
-//   body: { signing, profileId, version, from, numbers, proof }
+//   body: { signing, version, from, numbers, proof }
 // `from` is the label the numbers are copied from; which profile under it is not shown. The body
-// carries no folder and no label: a reader takes the folder from where it read the entry, and the
-// label from that folder's profile entry.
+// carries no folder, no label and no profile id: a reader takes the folder from where it read the
+// entry, the label from that folder's profile entry, and the profile id from a verification proof
+// it trusts.
 
 import { TEXT, profileId, profileIdNumber } from '@foundationforest/keys'
 import { bytesOf } from '@foundationforest/hosts'
@@ -32,8 +33,6 @@ export const TRUST_PATH = 'proof/trust'
 export type TrustBody = {
   /** The signing it was made on: its bytes in base64url without padding. */
   signing: string
-  /** The profile id of the profile it is shown on, in base58. */
-  profileId: string
   /** The name of the circuit and setup it was made with. */
   version: string
   /** The label of the profile the numbers are copied from. */
@@ -48,8 +47,6 @@ export type TrustBody = {
 export type Trust = {
   /** The index key that signed the list. */
   key: string
-  /** The profile id of the profile it is shown on. */
-  profileId: string
   /** The label of the person's profile the numbers are copied from. */
   from: string
   /** The numbers, as the list holds them for that profile: what they mean is the index's. */
@@ -108,19 +105,21 @@ export async function trustProof(input: { seed: Uint8Array; list: List; from: st
   const made = trustInput(await secretNumber(seed), list, { from, label, profileId: profileIdNumber(id), madeFor: madeForOf(await folderFor(seed, label)) })
   if (!made.listed) throw new Error(`the list does not hold the profile under ${from}`)
   const proof = await prove(made.input, made.publicNumbers, input.artifacts)
-  return { path: `${TRUST_PATH}/${list.key}`, body: { signing: list.signing, profileId: id, version: TRUST_VERSION, from, numbers: made.numbers, proof } }
+  return { path: `${TRUST_PATH}/${list.key}`, body: { signing: list.signing, version: TRUST_VERSION, from, numbers: made.numbers, proof } }
 }
 
 /**
- * Does this trust proof entry hold in this folder, for this label: did the index key its path names
- * sign the trust list it carries, and does the proof hold for its numbers, copied from the person's
- * profile under `from`, another label than this one, on that list's root, for the profile id it
- * carries, made for this folder? The folder is the one the reader read the entry in, and the label
- * is what that folder's profile entry states. Gives what it shows when it holds, `{ unknownVersion }`
- * for a version this library does not know, and null for anything else. A field of the body it does
- * not know is skipped. An old proof still holds: `time` and `days` say how old.
+ * Does this trust proof entry hold in this folder, for this label and this profile id: did the
+ * index key its path names sign the trust list it carries, and does the proof hold for its numbers,
+ * copied from the person's profile under `from`, another label than this one, on that list's root,
+ * for this profile id, made for this folder? The folder is the one the reader read the entry in,
+ * the label is what that folder's profile entry states, and the profile id is the one a
+ * verification proof the reader trusts gave it, in that folder: without one, a proof from any seed
+ * holds. Gives what it shows when it holds, `{ unknownVersion }` for a version this library does
+ * not know, and null for anything else. A field of the body it does not know is skipped. An old
+ * proof still holds: `time` and `days` say how old.
  */
-export async function checkTrustProof(input: { path: string; body: unknown; folder: string; label: string }): Promise<Trust | UnknownVersion | null> {
+export async function checkTrustProof(input: { path: string; body: unknown; folder: string; label: string; profileId: string }): Promise<Trust | UnknownVersion | null> {
   try {
     const { path, body, folder, label } = input
     if (typeof path !== 'string' || !path.startsWith(`${TRUST_PATH}/`)) return null
@@ -133,10 +132,10 @@ export async function checkTrustProof(input: { path: string; body: unknown; fold
     if (!Array.isArray(numbers) || numbers.length !== WIDTH.trust || !numbers.every((n) => Number.isSafeInteger(n) && n >= 0 && n < BOUND)) return null
     const signing = readSigning(signingBytes, keyBytes(key))
     if (signing.kind !== 'trust') return null
-    const id = profileIdNumber(body.profileId as string)
+    const id = profileIdNumber(input.profileId)
     const publicNumbers = [...numbers.map(BigInt), hashNumber(TEXT.profile(from)), signing.root, id, hashNumber(TEXT.profile(label)), madeForOf(folder)]
     if (!(await holds(TRUST_PROOF_KEY, publicNumbers, body.proof))) return null
-    return { key, profileId: body.profileId as string, from, numbers: [...numbers], time: signing.time, days: signing.days }
+    return { key, from, numbers: [...numbers], time: signing.time, days: signing.days }
   } catch {
     return null
   }

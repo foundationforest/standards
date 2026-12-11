@@ -23,14 +23,13 @@ test('the example in the README runs', async () => {
     console.log = log
   }
   assert.equal(printed.length, 2)
-  const reports = printed[0]![0] as { key: string; profileId: string; total: number; labels: string[]; days: number }
+  const reports = printed[0]![0] as { key: string; total: number; labels: string[]; days: number }
   assert.match(reports.key, /^[0-9a-f]{64}$/)
   assert.equal(reports.total, 3)
   assert.deepEqual(reports.labels, ['people', 'tutoring/tutor', 'rooms/host'])
   assert.equal(reports.days, 30)
-  const trust = printed[1]![0] as { key: string; profileId: string; from: string; numbers: number[] }
+  const trust = printed[1]![0] as { key: string; from: string; numbers: number[] }
   assert.equal(trust.key, reports.key)
-  assert.equal(trust.profileId, reports.profileId)
   assert.equal(trust.from, 'people')
   assert.deepEqual(trust.numbers, [80, 3, 12])
 })

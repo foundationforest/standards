@@ -26,10 +26,12 @@ test('with no Buffer: an index serves both lists, the device makes both proofs, 
   assert.equal(typeof Buffer, 'undefined')
   const index = indexKey(crypto.getRandomValues(new Uint8Array(32)))
   const time = Date.now()
-  const reports = readList(listBytes(index, { kind: 'reports', lines: [{ profileId: await profileId(seed, label), numbers: [2] }], time, days: 30, labels: ['people', label] }), index.key)
+  const reports = readList(listBytes(index, { kind: 'reports', lines: [{ profileId: await profileId(seed, label), numbers: [2] }], time, days: 30, labels: ['people', label, 'rooms/host', 'rooms/guest', 'jobs/worker'] }), index.key)
   const trust = readList(listBytes(index, { kind: 'trust', lines: [{ profileId: await profileId(seed, 'people'), numbers: [80, 3, 12] }], time, days: 30 }), index.key)
-  const shown = { folder: base58.encode((await mainKey(seed, label)).publicKey), label }
+  const shown = { folder: base58.encode((await mainKey(seed, label)).publicKey), label, profileId: await profileId(seed, label) }
+  // Five labels, two slices: the first passes on a hidden sum behind a random blind.
   const r = await reportsProof({ seed, list: reports, label, artifacts: setup('reports') })
+  assert.equal(r.body.slices.length, 2)
   assert.equal(((await checkReportsProof({ ...r, body: JSON.parse(JSON.stringify(r.body)), ...shown })) as { total: number } | null)?.total, 2)
   const t = await trustProof({ seed, list: trust, from: 'people', label, artifacts: setup('trust') })
   assert.deepEqual(((await checkTrustProof({ ...t, body: JSON.parse(JSON.stringify(t.body)), ...shown })) as { numbers: number[] } | null)?.numbers, [80, 3, 12])

@@ -59,6 +59,8 @@ export const REPORTS_LIST = readList(reportsBytes(), index.key)
 export const TRUST_LIST = readList(trustBytes(), index.key)
 
 export const PROFILE_ID = await profileId(SEED, LABEL)
+/** The other person's profile id under the same label. */
+export const THEIR_PROFILE_ID = await profileId(THEIR_SEED, LABEL)
 
 const HOST = 'https://host-a.example'
 

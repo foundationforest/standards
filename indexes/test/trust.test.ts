@@ -15,7 +15,7 @@ import { TRUST_PROOF_KEY } from '../src/trust-key.ts'
 import { trustInput } from '../src/trust.ts'
 import { TRUST_PATH, TRUST_VERSION, type Trust, type TrustBody, checkTrustProof, readList, trustProof } from '../src/index.ts'
 import {
-  DAYS, LABEL, MY_TRUST, NO_WITNESS, OTHER_LABEL, PEOPLE, PROFILE_ID, REPORTS_LIST, SEED, THEIR_SEED, THEIR_TRUST, TRUST, TRUST_LINES, TRUST_LIST, T0,
+  DAYS, LABEL, MY_TRUST, NO_WITNESS, OTHER_LABEL, PEOPLE, PROFILE_ID, REPORTS_LIST, SEED, THEIR_PROFILE_ID, THEIR_SEED, THEIR_TRUST, TRUST, TRUST_LINES, TRUST_LIST, T0,
   folderOf, index, otherIndex, stopCurve, trustBytes,
 } from './fixtures.ts'
 
@@ -24,8 +24,8 @@ after(stopCurve)
 const made = await trustProof({ seed: SEED, list: TRUST_LIST, from: PEOPLE, label: LABEL, artifacts: TRUST })
 const tutor = await folderOf(SEED, LABEL)
 const { shown } = await tutor.read(entry(tutor.writer, made.path, made.body, T0))
-const good = { path: made.path, body: made.body, folder: shown.folder, label: shown.label }
-const expected = { key: index.key, profileId: PROFILE_ID, from: PEOPLE, numbers: MY_TRUST, time: T0, days: DAYS }
+const good = { path: made.path, body: made.body, folder: shown.folder, label: shown.label, profileId: PROFILE_ID }
+const expected = { key: index.key, from: PEOPLE, numbers: MY_TRUST, time: T0, days: DAYS }
 
 const theirs = await folderOf(THEIR_SEED, LABEL)
 const mine = await folderOf(SEED, OTHER_LABEL, LABEL)
@@ -38,12 +38,26 @@ const withBody = (changed: Partial<Record<keyof TrustBody, unknown>>) => ({ ...m
 
 test("a trust proof kept in the profile's folder holds there, copying the People profile's numbers", async () => {
   assert.equal(made.path, `${TRUST_PATH}/${index.key}`)
-  assert.deepEqual(Object.keys(made.body).sort(), ['from', 'numbers', 'profileId', 'proof', 'signing', 'version'])
+  assert.deepEqual(Object.keys(made.body).sort(), ['from', 'numbers', 'proof', 'signing', 'version'])
   assert.equal(made.body.version, TRUST_VERSION)
   assert.equal(made.body.from, PEOPLE)
   assert.deepEqual(made.body.numbers, MY_TRUST)
   assert.equal(made.body.signing, TRUST_LIST.signing)
   assert.deepEqual(await checkTrustProof(good), expected)
+})
+
+test('it holds only for the profile id the reader got from a verification proof, and carries none of its own', async () => {
+  for (const [what, id] of [
+    ['their profile id', THEIR_PROFILE_ID],
+    ['my profile id under another label', await profileId(SEED, OTHER_LABEL)],
+    ['the profile id of the People profile the numbers come from', await profileId(SEED, PEOPLE)],
+    ['the profile id in another spelling', `1${PROFILE_ID}`],
+    ['no profile id', undefined],
+  ] as const) {
+    assert.equal(await checkTrustProof({ ...good, profileId: id as string }), null, what)
+  }
+  // A profile id in the body is a field the reader does not know: skipped, whatever it says.
+  assert.deepEqual(await checkTrustProof({ ...good, body: { ...made.body, profileId: THEIR_PROFILE_ID } }), expected)
 })
 
 test('copied to another folder, it fails there, whatever that folder states', async () => {
@@ -69,11 +83,12 @@ test("it copies only the person's own line: not someone else's, nor changed numb
   assert.equal(await checkTrustProof({ ...good, body: withBody({ numbers: [MY_TRUST[0]! + 1, MY_TRUST[1], MY_TRUST[2]] }) }), null)
   // Their proof secret, shown on my profile id: no witness.
   await assert.rejects(prove(inputOf(await secretNumber(THEIR_SEED)).input), NO_WITNESS)
-  // Their own proof, onto their own tutoring/tutor profile, copied into my folder: it fails.
+  // Their own proof, onto their own tutoring/tutor profile: in their folder, for their profile id,
+  // it holds; in my folder, for either profile id, it fails.
   const their = await trustProof({ seed: THEIR_SEED, list: TRUST_LIST, from: PEOPLE, label: LABEL, artifacts: TRUST })
-  assert.deepEqual(((await checkTrustProof({ ...good, folder: theirs.folder, body: their.body })) as Trust | null)?.numbers, THEIR_TRUST)
+  assert.deepEqual(((await checkTrustProof({ ...good, folder: theirs.folder, body: their.body, profileId: THEIR_PROFILE_ID })) as Trust | null)?.numbers, THEIR_TRUST)
   assert.equal(await checkTrustProof({ ...good, body: their.body }), null)
-  assert.equal(await checkTrustProof({ ...good, body: { ...their.body, profileId: PROFILE_ID } }), null)
+  assert.equal(await checkTrustProof({ ...good, body: their.body, profileId: THEIR_PROFILE_ID }), null)
 })
 
 test('it never lands on the profile its numbers come from', async () => {
@@ -84,7 +99,7 @@ test('it never lands on the profile its numbers come from', async () => {
   await assert.rejects(prove(same.input), NO_WITNESS)
   // And a reader refuses one whose label is the folder's own.
   const peopleFolder = await folderOf(SEED, PEOPLE)
-  assert.equal(await checkTrustProof({ ...good, folder: peopleFolder.folder, label: PEOPLE, body: withBody({ profileId: people }) }), null)
+  assert.equal(await checkTrustProof({ ...good, folder: peopleFolder.folder, label: PEOPLE, profileId: people }), null)
   // Named from another label than the one copied: it fails.
   assert.equal(await checkTrustProof({ ...good, body: withBody({ from: OTHER_LABEL }) }), null)
 })
@@ -131,7 +146,6 @@ test('the entry in any other spelling is refused, and a field the reader does no
     ['a number with a fraction', { body: withBody({ numbers: [80.5, 3, 12] }) }],
     ['a proof with padding', { body: withBody({ proof: made.body.proof + '=' }) }],
     ['no signing', { body: withBody({ signing: undefined }) }],
-    ['a profile id in another spelling', { body: withBody({ profileId: `1${PROFILE_ID}` }) }],
     ['a folder id in another spelling', { folder: `1${tutor.folder}` }],
   ] as const) {
     assert.equal(await checkTrustProof({ ...good, ...(changed as object) } as typeof good), null, what)
