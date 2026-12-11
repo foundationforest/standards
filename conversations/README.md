@@ -237,7 +237,8 @@ keeps a conversation and its files.
 [hosts' check](../hosts/README.md#the-host-check), then eight more with the same folders: items,
 a locked file an item names, knocks, flags, and the list and remove requests, sixteen checks over
 all eleven requests, each ok, failed or unchecked as in hosts'. `conversationChecks` runs the eight
-alone, given hosts' `checker`.
+after hosts' `hostChecks`, with the same `checker`: they write from the folders hosts' first check
+starts, so run alone, each comes back unchecked.
 
 ### What it costs
 
@@ -348,6 +349,12 @@ by the package's name, as an outside user does, from `dist/`.
 
 - A conversation's host can tell who is in it and when they talk, from timing.
 - The order is the host's word: nobody signs its numbers and times.
+- An item's signed text names its conversation, not its place in it: whoever holds the key, or the
+  host itself, can add the same signed text again later, at a new number, and it counts again as that
+  member's, under whatever came just before it.
+- A list request names no host: a host that sees one can send it to the folder's other hosts within
+  its window and read the folder's knock list there, its ids, times and flags, though not what the
+  knocks say.
 - Whoever holds a conversation's key reads and writes it, and knocks its members: a member taken
   out, or the holder of an ended key, can until the others continue in a new conversation, and can
   add items and knocks the host may charge for.

@@ -26,7 +26,7 @@ export async function checkHost(url: string, options: CheckOptions = {}): Promis
   return c.results
 }
 
-/** Conversations' checks, in order, with hosts' checker: items, a locked file, knocks, flags, and the list and remove requests. */
+/** Conversations' checks, in order, with hosts' checker, after hosts' checks, whose first starts the folders these write from: items, a locked file, knocks, flags, and the list and remove requests. */
 export async function conversationChecks(c: Checker): Promise<void> {
   const { host, type, a, b, nobody, stranger, reach, hostFetch, run, needsFolders, time, send, take, refuses, put, profile, newKeyFor, start } = c
 
