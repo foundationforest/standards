@@ -8,7 +8,8 @@
 import assert from 'node:assert/strict'
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http'
 import { describe, test } from 'node:test'
-import { type HostCheck, checkHost } from '../src/check.ts'
+import { checker, hostChecks } from '@foundationforest/hosts/check'
+import { type HostCheck, checkHost, conversationChecks } from '../src/check.ts'
 import type { TestHost } from '../src/test-host.ts'
 import { PROFILE_PATH, type Payment, type Result, hostsOf, isNewer, keysOf, readEntry, readKnocksRequest, splitEntries, splitUnits } from './lib.ts'
 import { startHost } from './helpers.ts'
@@ -164,6 +165,25 @@ describe('the host check, with conversations', () => {
       assert.deepEqual(unchecked.map((r) => r.name), [6, 7, 10, 11].map((i) => results[i]!.name), statuses(results).join('\n'))
       assert.ok(named('takes a locked file')(results[10]!) && named('takes a knock')(results[11]!))
       assert.ok(unchecked.every((r) => /503/.test(r.why ?? '')))
+    } finally {
+      await h.close()
+    }
+  })
+
+  test('conversationChecks runs after hosts’ checks, with the same checker; run alone, each of its eight is unchecked, since hosts’ first check starts the folders', async () => {
+    const h = await startHost()
+    try {
+      const alone = await checker(h.url)
+      if (!('run' in alone)) return assert.fail(statuses(alone).join('\n'))
+      await conversationChecks(alone)
+      assert.equal(alone.results.length, CHECKS / 2)
+      assert.ok(alone.results.every((r) => r.status === 'unchecked'), statuses(alone.results).join('\n'))
+      const after = await checker(h.url)
+      if (!('run' in after)) return assert.fail(statuses(after).join('\n'))
+      await hostChecks(after)
+      await conversationChecks(after)
+      assert.equal(after.results.length, CHECKS)
+      assert.ok(after.results.every((r) => r.status === 'ok'), statuses(after.results).join('\n'))
     } finally {
       await h.close()
     }

@@ -499,6 +499,8 @@ of each step, and imports each export by the package's name, as an outside user 
 ## Limits
 
 - A host can withhold any entry, or the whole folder; a reader reads every host the folder names.
+- A reader reads every host a profile entry names, which its owner chose: a reader on a server, such
+  as an index, can be pointed at a private address, so it guards its own fetches.
 - A key with `write` can write any path but `profile`, `proof/` included, until it is ended.
 - What a key could open, it keeps: ending it locks nothing again, and its old note opens every
   locked entry locked before it ended.
