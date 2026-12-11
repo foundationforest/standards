@@ -189,7 +189,7 @@ export async function openItem(item: Item, key: Uint8Array): Promise<OpenedItem>
 }
 
 /** Why an item does not count. */
-export type IgnoredItem = 'locked' | 'start' | 'host' | 'member' | 'unlisted' | 'signature'
+export type IgnoredItem = 'locked' | 'start' | 'host' | 'member' | 'unlisted' | 'signature' | 'repeat'
 
 /**
  * Whether signed text counts as its writer's: the profile entry given is its folder's, signed by its
@@ -228,8 +228,9 @@ export type ConversationView = {
  * A conversation as a reader takes it, from the rows it read at `host` and its key: the start is the
  * first item, in the host's order, that opens with the key and is a start, and counts only when it
  * names that host and its starter's key signed it (checkWriter); a second start counts for nothing,
- * nor does anything before the start. Then an item after it counts when its writer is a member and
- * checkWriter passes at the host's time. `profileOf` is asked once a folder.
+ * nor does anything before the start. Then an item after it counts when its writer is a member,
+ * checkWriter passes at the host's time, and its signed text is not one that already counts: a copy
+ * added again counts for nothing. `profileOf` is asked once a folder.
  */
 export async function viewConversation(host: string, rows: ItemRow[], key: Uint8Array, profileOf: ProfileOf): Promise<ConversationView> {
   const address = await addressOf(key)
@@ -260,6 +261,8 @@ export async function viewConversation(host: string, rows: ItemRow[], key: Uint8
       view.members = (first.opened.fields as StartFields).members
     }
   }
+  // The signed text of each item that counts, its signature aside.
+  const counted = new Set<string>()
   for (const row of opened) {
     if (row === view.start) {
       view.items.push(row)
@@ -276,9 +279,16 @@ export async function viewConversation(host: string, rows: ItemRow[], key: Uint8
       ignored.set(row.number, 'member')
       continue
     }
+    if (counted.has(row.opened.signed.text)) {
+      ignored.set(row.number, 'repeat')
+      continue
+    }
     const why = checkWriter(row.opened.signed, await profile(folder), row.time)
     if (why) ignored.set(row.number, why)
-    else view.items.push(row)
+    else {
+      view.items.push(row)
+      counted.add(row.opened.signed.text)
+    }
   }
   return view
 }

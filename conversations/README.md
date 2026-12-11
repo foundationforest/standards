@@ -78,6 +78,8 @@ host, in the host's order:
 3. An item after it counts when its `folder` is a member, that folder's profile entry lists `key`
    with `write-conversations`, the host took the item at or before the key's `end`, and the
    signature checks. The host's time, since the writer's could be anything.
+4. A message whose signed text, its signature aside, is that of an item that counts before it
+   counts for nothing: a copy added again, by whoever holds the key or by the host.
 
 The start names members by folder id alone: a reader finds each one's profile entry its own way
 (the `profileOf` it gives `viewConversation`), the main way at the hosts it knows the folder at
@@ -349,9 +351,9 @@ by the package's name, as an outside user does, from `dist/`.
 
 - A conversation's host can tell who is in it and when they talk, from timing.
 - The order is the host's word: nobody signs its numbers and times.
-- An item's signed text names its conversation, not its place in it: whoever holds the key, or the
-  host itself, can add the same signed text again later, at a new number, and it counts again as that
-  member's, under whatever came just before it.
+- An item's signed text names its conversation, not its place in it: a copy added again later counts
+  for nothing, but a host that leaves the first one out of what it serves makes the copy count, at
+  its later place, under whatever comes just before it there.
 - A list or remove request names no host: a host that sees one can send it to the folder's other
   hosts within its window, and there read the folder's knock list, its ids, times and flags, though
   not what the knocks say, or remove the same knock.

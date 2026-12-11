@@ -95,6 +95,19 @@ test('an item counts only from a member, by a key its profile entry lists with w
   assert.deepEqual([...(await viewConversation(HOST, rows(start, notPhone), K, both)).ignored], [[2, 'signature']])
 })
 
+test('a message whose signed text already counts counts for nothing: a copy added again, by the key holder or the host; the same words written again, with a new time, count', async () => {
+  const start = await startItem(asPhone, K, HOST, MEMBERS, T0)
+  const hello = await messageItem(asStudent, K, { text: 'hello' }, T0)
+  const reply = await messageItem(asPhone, K, { text: 'hi' }, T0 + 1)
+  const again = await messageItem(asStudent, K, { text: 'hello' }, T0 + 2)
+  const view = await viewConversation(HOST, rows(start, hello, reply, hello, again, hello), K, both)
+  assert.deepEqual(view.items.map((r) => r.number), [1, 2, 3, 5])
+  assert.deepEqual([...view.ignored], [[4, 'repeat'], [6, 'repeat']])
+  // A copy of one that does not count is no repeat: it is checked as any item.
+  const byLaptop = await messageItem(asLaptop, K, { text: 'write, not write-conversations' }, T0)
+  assert.deepEqual([...(await viewConversation(HOST, rows(start, byLaptop, byLaptop), K, both)).ignored], [[2, 'unlisted'], [3, 'unlisted']])
+})
+
 test("a message from an ended key counts only if the host took it at or before the key's end, whatever time it names", async () => {
   const end = T0 + 10 * MINUTE
   const { encryption: _, ...laptopKey } = listed([...ALL], laptop, LAPTOP)
