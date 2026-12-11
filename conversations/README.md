@@ -77,9 +77,8 @@ host, in the host's order:
    second start: the members are known only from it.
 3. An item after it counts when its `folder` is a member, that folder's profile entry lists `key`
    with `write-conversations`, the host took the item at or before the key's `end`, and the
-   signature checks. The host's time, since the writer's could be anything.
-4. A message whose signed text, its signature aside, is that of an item that counts before it
-   counts for nothing: a copy added again, by whoever holds the key or by the host.
+   signature checks, and its signed text, its signature aside, is not one that already counts. The
+   host's time, since the writer's could be anything.
 
 The start names members by folder id alone: a reader finds each one's profile entry its own way
 (the `profileOf` it gives `viewConversation`), the main way at the hosts it knows the folder at
@@ -111,8 +110,9 @@ A knock on the wire is two blocks:
   one that key gives this folder, so a knock cannot lead to another conversation than its id says.
   `openKnock` then reads the conversation at that host: the knock counts only when the start counts
   there (Which items count) and lists `to` [`locked`].
-- **A flag** is `{ "to": <folder id>, "knock": <knock id> }`, unsigned: knowing the knock id takes
-  the conversation's key already, and a signature would show the folder's host who raised it. After
+- **A flag** is `{ "to": <folder id>, "knock": <knock id> }`, unsigned, since a signature would show
+  the folder's host who raised it. So anyone who knows the knock id raises it: a member, from the
+  key, and every host the folder names, which sees the id in each knock it holds. After
   adding an item, a member raises the flag on every member's knock, at every host each folder names
   (`flagMembers`). Nothing lowers a flag; a host keeps the time it last rose.
 - **Listing.** A key the folder's profile entry lists with `read-conversations`, not ended, lists
@@ -136,7 +136,10 @@ A knock on the wire is two blocks:
 
 ### What apps are expected to do
 
-- **Show a message** only when it counts (Which items count).
+- **Show a message** only when it counts (Which items count). A reader that reads only the items
+  after its cursor checks them against everything it already counted: it gives `viewConversation`
+  the view it had (`before`).
+- **Give each of a writer's messages a different time,** so two with the same words both count.
 - **Keep each member's profile entry checked:** read it again from its hosts, so a key ended since
   is held to its end and a knock goes to the knock key listed now. Keep the copy each message was
   checked against (`viewConversation` gives them, in `profiles`).
@@ -350,10 +353,9 @@ by the package's name, as an outside user does, from `dist/`.
 ## Limits
 
 - A conversation's host can tell who is in it and when they talk, from timing.
-- The order is the host's word: nobody signs its numbers and times.
-- An item's signed text names its conversation, not its place in it: a copy added again later counts
-  for nothing, but a host that leaves the first one out of what it serves makes the copy count, at
-  its later place, under whatever comes just before it there.
+- The order and what is served are the host's word, since nobody signs an item's number or time: a
+  host can move, hide or spoil an item with no copy added. A message that landed before the start
+  counts for nothing there, and can be added again later and count at its new place.
 - A list or remove request names no host: a host that sees one can send it to the folder's other
   hosts within its window, and there read the folder's knock list, its ids, times and flags, though
   not what the knocks say, or remove the same knock.

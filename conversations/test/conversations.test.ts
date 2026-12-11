@@ -95,17 +95,29 @@ test('an item counts only from a member, by a key its profile entry lists with w
   assert.deepEqual([...(await viewConversation(HOST, rows(start, notPhone), K, both)).ignored], [[2, 'signature']])
 })
 
-test('a message whose signed text already counts counts for nothing: a copy added again, by the key holder or the host; the same words written again, with a new time, count', async () => {
+test('a message whose signed text already counts counts for nothing: a copy locked again with a fresh lock, the same words at a new time still count, a bad copy before the real one blocks nothing, and a reader of only the new items carries what it counted over', async () => {
   const start = await startItem(asPhone, K, HOST, MEMBERS, T0)
   const hello = await messageItem(asStudent, K, { text: 'hello' }, T0)
+  // Opened and locked again by whoever holds the key: a fresh lock, the same signed text.
+  const relocked = readItem(blocks(utf8(canonical({ v: 1, address: await addressOf(K) })), await lockWith(K, await openWith(K, hello.locked))))
+  assert.notDeepEqual(relocked.locked, hello.locked)
   const reply = await messageItem(asPhone, K, { text: 'hi' }, T0 + 1)
   const again = await messageItem(asStudent, K, { text: 'hello' }, T0 + 2)
-  const view = await viewConversation(HOST, rows(start, hello, reply, hello, again, hello), K, both)
+  const view = await viewConversation(HOST, rows(start, hello, reply, relocked, again), K, both)
   assert.deepEqual(view.items.map((r) => r.number), [1, 2, 3, 5])
-  assert.deepEqual([...view.ignored], [[4, 'repeat'], [6, 'repeat']])
-  // A copy of one that does not count is no repeat: it is checked as any item.
-  const byLaptop = await messageItem(asLaptop, K, { text: 'write, not write-conversations' }, T0)
-  assert.deepEqual([...(await viewConversation(HOST, rows(start, byLaptop, byLaptop), K, both)).ignored], [[2, 'unlisted'], [3, 'unlisted']])
+  assert.deepEqual([...view.ignored], [[4, 'repeat']])
+  // A copy of `hello` another key signed, placed before the real one: refused for its signature, it blocks nothing.
+  const fields = { v: 1, address: await addressOf(K), folder: OTHER_FOLDER, key: STUDENT, time: T0, body: { text: 'hello' } }
+  const forged = await itemOf(K, fields, (bytes) => sign(phone, bytes))
+  const blocked = await viewConversation(HOST, rows(start, forged, hello), K, both)
+  assert.deepEqual(blocked.items.map((r) => r.number), [1, 3])
+  assert.deepEqual([...blocked.ignored], [[2, 'signature']])
+  // Only the items after the cursor, with the view the reader had: the copy still counts for nothing.
+  const first = await viewConversation(HOST, rows(start, hello, reply), K, both)
+  const news: ItemRow[] = [{ number: 4, time: T0 + 3, item: relocked }, { number: 5, time: T0 + 4, item: again }]
+  const next = await viewConversation(HOST, news, K, both, first)
+  assert.deepEqual(next.items.map((r) => r.number), [1, 2, 3, 5])
+  assert.deepEqual([...next.ignored], [[4, 'repeat']])
 })
 
 test("a message from an ended key counts only if the host took it at or before the key's end, whatever time it names", async () => {
