@@ -73,13 +73,13 @@ What an app that holds keys should know: `keys/README.md`. Never copy it here.
   effect of a task.
 - Content shapes are never defined in this repo: what a listing, a review or a market holds is
   `foundationforest/markets`'s.
-- The repo is `keys/`, `verifiers/` (with its `proof/`), `hosts/`, `conversations/`, `old/`
-  (`keys/`), `proofs/` (`verification/`, `reports/`, `trust/`, `facts/`), `payments/` (`escrows/`,
+- The repo is `keys/`, `verifiers/` (with its `proof/`), `hosts/`, `conversations/`, `indexes/` (with its
+  `proof/`), `old/` (`keys/`), `proofs/` (`verification/`, `reports/`, `trust/`, `facts/`), `payments/` (`escrows/`,
   with its `solana/`), `README.md` and `LICENSE`, with `.github/`, `.claude/CLAUDE.md`, and the npm
   workspace's `package.json`, `package-lock.json` and `tsconfig.base.json`. The README is the
   standard.
-- The standard is being rebuilt directory by directory. `keys/`, `verifiers/`, `hosts/` and
-  `conversations/` are new. `old/keys/` is the keys the services run, kept only so `proofs/` works
+- The standard is being rebuilt directory by directory. `keys/`, `verifiers/`, `hosts/`,
+  `conversations/` and `indexes/` are new. `old/keys/` is the keys the services run, kept only so `proofs/` works
   until it is rebuilt: nothing new imports it. The repo README says at its top which directories are new, and is
   rewritten last.
 - Keep the docs true in the same pull request: a change that makes a README wrong fixes it. A README
@@ -107,9 +107,9 @@ What an app that holds keys should know: `keys/README.md`. Never copy it here.
 - Run what `.github/workflows/checks.yml` runs before you push (Node 22.18 or later; Solana CLI
   4.2.2; circom 2.2.3); the commands are there. A test that skips fails CI: the summary must say
   `# skipped 0`. `npm ci` at the root installs every package, and `npm run build` there builds
-  old/keys, keys, verifiers, hosts, conversations, proofs and payments/escrows/solana/client to their
+  old/keys, keys, verifiers, hosts, conversations, indexes, proofs and payments/escrows/solana/client to their
   `dist/`, in that order, so each is built before a package that imports it. Then, in each package,
-  `npm run check` and `npm test`; in verifiers and proofs, `npm run fetch` and `npm run compile`
+  `npm run check` and `npm test`; in verifiers, indexes and proofs, `npm run fetch` and `npm run compile`
   first.
 
 The slower check, the escrow's fuzzer, runs nightly in CI; `payments/escrows/solana/README.md` says

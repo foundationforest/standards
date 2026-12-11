@@ -1,0 +1,46 @@
+{
+  "note": "Made by one party, by proof/setup.sh. Whoever ran it could make a false proof. A public setup ceremony is planned.",
+  "parties": 1,
+  "made": "2026-12-11",
+  "circuit": {
+    "file": "reports.circom",
+    "constraints": 26082
+  },
+  "circom": {
+    "version": "2.2.3",
+    "linuxSha256": "85342c7ff332d948df7c0c50ecf201e6129349aef550ce873f3c811b79fe53a3",
+    "flags": "--O2"
+  },
+  "libraries": {
+    "snarkjs": "0.7.5",
+    "circomlib": "2.0.5",
+    "@zk-kit/binary-merkle-root.circom": "2.0.0"
+  },
+  "phase1": {
+    "what": "PSE's Perpetual Powers of Tau, up to 2^16 constraints",
+    "url": "https://pse-trusted-setup-ppot.s3.eu-central-1.amazonaws.com/pot28_0080/ppot_0080_16.ptau",
+    "sha256": "ed3622a7c79b0b49aadd134ebbc5b77df8c8c59bccebdfd0d9bf2c1a51561cf9"
+  },
+  "phase2": {
+    "contributions": 1,
+    "contributionHash": "ff160a518ae132ca78c2b551ec3b0fe7924f235e774fac4aabb873f3cd15c2c6688f260272f91b56c361d89f472f164f0d2ad7cec49de97b4207bffc26190eaf"
+  },
+  "r1cs": {
+    "bytes": 11481808,
+    "sha256": "ea15978706142aae4f29695f1b6b86234efa4477f092197972a5de94906ae5aa"
+  },
+  "files": {
+    "reports.zkey": {
+      "bytes": 15533355,
+      "sha256": "1bdee076f2b8030599180e2482f74316a1582d87ef54ee5342dfdb2116b8d682"
+    },
+    "reports.wasm": {
+      "bytes": 2961183,
+      "sha256": "c0040d69f0b909a0c490e77008082bc399b202399902392884cb96c08eafc6d4"
+    },
+    "verification-key.json": {
+      "bytes": 3840,
+      "sha256": "d8aa87996a1bbe3e1223c3708219e167fcd64296f573b11fd3f6db098e99f926"
+    }
+  }
+}
