@@ -105,9 +105,12 @@ function linesOf(lines: Line[], kind: Kind) {
 }
 
 /**
- * For an index: a list as it serves it, signed now. A reports list names the labels a reports proof
- * made on it walks; a trust list names none. Refuses a profile id in any other spelling, a number
- * out of range, two lines for one profile id's number, and more than MAX_LINES lines.
+ * For an index: a list as it serves it, signed at `time`. Call it when the list changes, or on a
+ * schedule, and serve the bytes it gives to everyone, never once for each request: a proof's entry
+ * shows its signing, so a signing for each download would tie a download to the folders that show
+ * it (../README.md, The lists). A reports list names the labels a reports proof made on it walks; a
+ * trust list names none. Refuses a profile id in any other spelling, a number out of range, two
+ * lines for one profile id's number, and more than MAX_LINES lines.
  */
 export function listBytes(index: IndexKey, input: { kind: Kind; lines: Line[]; time: number; days: number; labels?: string[] }): Uint8Array {
   const { kind, lines } = input

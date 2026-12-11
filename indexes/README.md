@@ -87,6 +87,9 @@ which covers the first two with their lengths.
   `application/octet-stream`: four blocks, the signing's three, then the lines back to back, each
   the profile id's 32 bytes and its numbers, 4 bytes each, big-endian, in any order
   (`listBytes`). How an app learns an index's origin and key is its own.
+- **One signing for everyone:** an index signs a list when it changes, or on a schedule, and serves
+  the same bytes to everyone. A proof's entry shows its signing, so a signing made for one download
+  would show which download a folder's proof came from (Limits).
 - **An app takes it in whole** (`readList`), so the index never learns which line is the person's.
   It checks the signing with the index key and builds the tree from every line. It refuses another
   framing, another key, a line cut short, a profile id at or above `BN254_R`, two lines for one
@@ -148,18 +151,24 @@ a label, one proof for every four labels.
   Each slice but the last states the hidden sum it passes on; the last passes on
   `Poseidon(total, 0)`, which the reader works out. It carries its signing, so anyone checks it
   without the index, and an old one still shows what it showed. `version` names the circuit and
-  setup it was made with (`REPORTS_VERSION`).
+  setup it was made with (`REPORTS_VERSION`). The proof speaks of the list, its root and labels,
+  not of one signing: it holds on any signing of that same list, a newer one by the same index key
+  or one by another key, so when an index signs an unchanged list again, the entry takes the new
+  signing and nobody proves again.
 - **A reader** takes the folder id from where it read the entry, the label from that folder's
   profile entry, the profile id from a verification proof, the index key from the path, and the
   rest from the body, and works out every public number itself (`checkReportsProof`). It gets
   `{ key, total, labels, time, days }` when every slice holds, in order, for that signing, and the
   hidden sums run from 0 to the total; `{ unknownVersion }` for a version it does not know; and
-  `null` for anything else, a copy in another folder or a proof for another profile id included.
+  `null` for anything else, a copy in another folder, a proof for another profile id, and a
+  profile whose label the signing does not name included.
 - **The profile id comes from a verification proof** that holds in the same folder, under a
   verifier key the reader trusts ([verifiers](../verifiers/README.md#the-verification-proof)), and
   the check takes it as an input it needs. Whoever holds a proof secret can make a reports proof for
   any folder, from a seed with nothing against it: the verification proof is what ties the profile
   id to the person. So the entry carries no profile id of its own.
+- **Shown only on a profile whose label the signing names**, so that profile's own reports are in
+  the total: `reportsProof` refuses any other, and a reader answers `null`.
 - `reportsProof` refuses a trust list before proving anything.
 
 ### The trust proof
@@ -189,6 +198,10 @@ it gives under this label, another one; and I made this for this folder*.
   { "signing": <bytes>, "version": "1", "from": <label>,
     "numbers": [<n>, <n>, <n>], "proof": <256 bytes> }
   ```
+
+  As a reports proof does, it speaks of the list, its root, not of one signing: it holds on any
+  signing of that same list, by the same index key or another, so the entry takes a newer one
+  without a new proof.
 
 - **A reader** works as for a reports proof (`checkTrustProof`), the profile id from a verification
   proof included, and gets `{ key, from, numbers, time, days }`, `{ unknownVersion }` or `null`.
@@ -308,8 +321,8 @@ proof (Limits).
   for the profile id the prover's proof secret gives under it, 0 where none, and nothing else.
 - A trust proof copies an index's numbers only from the prover's own profile under the label it
   names, and holds only on another of their profiles.
-- Each holds only in the folder it was made for, under the index key its path names, on the signing
-  it carries.
+- Each holds only in the folder it was made for, and only on a list the index key its path names
+  has signed.
 - Each shows only what it states: the total, or the numbers and the label they come from; the
   labels; the profile it is shown on. Never the proof secret, nor which profile ids it counted or
   copied from, though the numbers themselves can point at them where few profiles share them
@@ -323,13 +336,14 @@ proof (Limits).
   make a false proof for that circuit.
 - Few profiles protect less. A trust proof shows its three numbers exactly as the public list holds
   them, so where few profile ids share them it names the profile they come from, and ties it to the
-  one it is shown on; a reports total does the same, more weakly. The circuit cannot round: an index
-  that wants its proofs to hide people writes coarse numbers.
+  one it is shown on; a reports total does the same, more weakly. Comparing a person's proofs on two
+  signings, with what changed in the lists between them, can point at another of their profiles.
+  The circuit cannot round: an index that wants its proofs to hide people writes coarse numbers.
 - The whole list is downloaded and built on the device, and both grow with the list: 100,000
   lines are 3.6 MB and took about 42 s on the machine measured (What one proof costs).
 - A list holds about a million lines, 2^20 - 1: more needs a deeper tree, and a new version.
 - A signing's time is the index's word, and an old proof still holds, showing its time: a reader
-  compares `time + days` with its own clock.
+  compares `time + days × 86,400,000`, all in milliseconds, with its own clock.
 - A reports proof grows with the labels, one proof for every four of them, so making one takes
   longer as markets are added: 24 labels are six proofs, about 11.7 s on four cores.
 - A profile with no verification proof shows no profile id, so an index cannot list it: reports
@@ -337,8 +351,12 @@ proof (Limits).
 - Only the labels the signing names are counted: reports under any other are in no total made on it.
 - A person verified on two seeds has two totals: a proof adds up one seed's profiles
   ([verifiers](../verifiers/README.md#limits)).
-- A list is only as true as its index. The circuit trusts the list to be built as here; one built
-  otherwise is refused by any app that takes it in, so anyone can see it.
+- A list is only as true as its index. The circuit trusts the index for a list built as here, and
+  an index gains nothing by building one otherwise that it does not already have by writing the
+  numbers.
+- An index that signs each download apart could tie a download to the folders that show its
+  signing, and anyone could tie together one person's folders that share it. It would show: folders
+  would carry signings nobody else has.
 - A leaked index key signs any list, and a signing carries nothing to tell one made before the leak
   from one made after.
 - Not post-quantum: BN254 and Ed25519 fall to a quantum computer, whose owner could then sign as any

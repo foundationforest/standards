@@ -17,7 +17,6 @@ import { bytesOf } from '@foundationforest/hosts'
 import { type Artifacts, type UnknownVersion, madeForOf } from '@foundationforest/verifiers'
 import { poseidon2 } from 'poseidon-lite/poseidon2'
 import { poseidon4 } from 'poseidon-lite/poseidon4'
-import { poseidon8 } from 'poseidon-lite/poseidon8'
 import { keyBytes } from './key.ts'
 import { type List } from './list.ts'
 import { holds, isProof, prove } from './proof.ts'
@@ -67,17 +66,19 @@ export type Reports = {
 }
 
 /** The labels of one slice, as one number: Poseidon of their hashes, in order, then 0s. */
-export function labelsNumber(labels: string[], slots = REPORTS_SLOTS): bigint {
-  const hashes = [...labels.map((label) => hashNumber(TEXT.profile(label))), ...Array<bigint>(slots - labels.length).fill(0n)]
-  if (slots === 4) return poseidon4(hashes)
-  if (slots === 8) return poseidon8(hashes)
-  throw new RangeError('4 or 8 slots')
+export function labelsNumber(labels: string[]): bigint {
+  return poseidon4(slotHashes(labels))
+}
+
+/** The label hashes of one slice's slots, in order, then 0s for its blanks. */
+function slotHashes(labels: string[]): bigint[] {
+  return [...labels.map((label) => hashNumber(TEXT.profile(label))), ...Array<bigint>(REPORTS_SLOTS - labels.length).fill(0n)]
 }
 
 /** The signing's labels, cut in slices of REPORTS_SLOTS, in order. */
-export function slicesOf(labels: string[], slots = REPORTS_SLOTS): string[][] {
+export function slicesOf(labels: string[]): string[][] {
   const out: string[][] = []
-  for (let i = 0; i < labels.length; i += slots) out.push(labels.slice(i, i + slots))
+  for (let i = 0; i < labels.length; i += REPORTS_SLOTS) out.push(labels.slice(i, i + REPORTS_SLOTS))
   return out
 }
 
@@ -104,16 +105,15 @@ function hiddenSumOf(text: unknown): bigint {
 export function reportsInput(
   secret: bigint,
   list: Pick<List, 'root' | 'lookup'>,
-  input: { slice: string[]; label: string; profileId: bigint; madeFor: bigint; sumIn: bigint; blindIn: bigint; blindOut: bigint; slots?: number },
+  input: { slice: string[]; label: string; profileId: bigint; madeFor: bigint; sumIn: bigint; blindIn: bigint; blindOut: bigint },
 ): { input: Record<string, unknown>; publicNumbers: bigint[]; counted: number; before: bigint; after: bigint } {
-  const slots = input.slots ?? REPORTS_SLOTS
-  const hashes = [...input.slice.map((label) => hashNumber(TEXT.profile(label))), ...Array<bigint>(slots - input.slice.length).fill(0n)]
+  const hashes = slotHashes(input.slice)
   // Each slot's profile id, as the circuit works it out from its label hash, a blank's too: it is
   // looked up like any other, and counts 0.
   const found = hashes.map((hash) => ({ hash, ...list.lookup(poseidon2([secret, hash])) }))
   const counted = found.reduce((sum, f) => sum + (f.listed && f.hash !== 0n ? f.leaf.numbers[0]! : 0), 0)
   const labelHash = hashNumber(TEXT.profile(input.label))
-  const labels = labelsNumber(input.slice, slots)
+  const labels = labelsNumber(input.slice)
   const { sumIn, blindIn, blindOut } = input
   const before = poseidon2([sumIn, blindIn])
   const after = poseidon2([(sumIn + BigInt(counted)) % BN254_R, blindOut])
@@ -147,12 +147,14 @@ export function reportsInput(
 /**
  * Make the reports proof for the profile under `label`, on the device, on a reports list the app
  * has taken in (`readList`): the entry that profile's folder keeps it as, made for that folder, the
- * one the seed gives for the label. Refuses a trust list.
+ * one the seed gives for the label. Refuses a trust list, and a label the list's signing does not
+ * name: shown on such a profile, the total would leave out that profile's own reports.
  */
 export async function reportsProof(input: { seed: Uint8Array; list: List; label: string; artifacts: Artifacts }): Promise<{ path: string; body: ReportsBody }> {
   const { seed, list, label } = input
   if (list.kind !== 'reports') throw new Error('a reports proof is made on a reports list')
   if (!isText(label)) throw new Error('a label is text')
+  if (!list.labels.includes(label)) throw new Error('a reports proof is shown on a profile whose label the signing names')
   const secret = await secretNumber(seed)
   const id = await profileId(seed, label)
   const madeFor = madeForOf(await folderFor(seed, label))
@@ -190,21 +192,27 @@ export async function checkReportsProof(input: { path: string; body: unknown; fo
   try {
     const { path, body, folder, label } = input
     if (typeof path !== 'string' || !path.startsWith(`${REPORTS_PATH}/`)) return null
+    // What the reader brings, and the path's key, before the version: a version the reader does not
+    // know is an answer only for an entry it could otherwise check.
     const key = path.slice(REPORTS_PATH.length + 1)
+    const publicKey = keyBytes(key)
+    const madeFor = madeForOf(folder)
+    if (!isText(label)) return null
+    const id = profileIdNumber(input.profileId)
     if (!isObject(body) || typeof body.version !== 'string') return null
     if (body.version !== REPORTS_VERSION) return { unknownVersion: body.version }
     const signingBytes = bytesOf(body.signing)
-    if (!signingBytes || !isText(label)) return null
-    const signing = readSigning(signingBytes, keyBytes(key))
-    if (signing.kind !== 'reports') return null
-    const id = profileIdNumber(input.profileId)
+    if (!signingBytes) return null
+    const signing = readSigning(signingBytes, publicKey)
+    // Shown only on a profile whose label the signing names, so that profile's own reports are in
+    // the total.
+    if (signing.kind !== 'reports' || !signing.labels.includes(label)) return null
     const total = body.total
     if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) return null
     const slices = slicesOf(signing.labels)
     const shown = body.slices
     if (!Array.isArray(shown) || shown.length !== slices.length) return null
     const labelHash = hashNumber(TEXT.profile(label))
-    const madeFor = madeForOf(folder)
     // The hidden sums run from Poseidon(0, 0), which the first slice takes in, through each one the
     // entry states, which the next slice takes in, to Poseidon(total, 0), which the last passes on.
     let before = poseidon2([0n, 0n])

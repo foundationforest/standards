@@ -104,7 +104,7 @@ test('it never lands on the profile its numbers come from', async () => {
   assert.equal(await checkTrustProof({ ...good, body: withBody({ from: OTHER_LABEL }) }), null)
 })
 
-test("it holds only on its own index's signing, under the key its path names", async () => {
+test('it holds only on a list the index key its path names has signed', async () => {
   const otherList = readList(trustBytes(TRUST_LINES, otherIndex), otherIndex.key)
   const other = await trustProof({ seed: SEED, list: otherList, from: PEOPLE, label: LABEL, artifacts: TRUST })
   assert.deepEqual(await checkTrustProof({ ...good, path: other.path, body: other.body }), { ...expected, key: otherIndex.key })
@@ -114,6 +114,15 @@ test("it holds only on its own index's signing, under the key its path names", a
   const newer = readList(trustBytes([{ ...TRUST_LINES[0]!, numbers: [81, 3, 12] }, TRUST_LINES[1]!], index, T0 + 1), index.key)
   assert.equal(await checkTrustProof({ ...good, body: withBody({ signing: newer.signing }) }), null)
   assert.equal(await checkTrustProof({ ...good, body: withBody({ signing: REPORTS_LIST.signing }) }), null)
+})
+
+test('a proof speaks of its list: it holds on any signing of that same list', async () => {
+  // The same lines, signed again later and signed by another index key: the same root.
+  const later = readList(trustBytes(TRUST_LINES, index, T0 + 1), index.key)
+  const elsewhere = readList(trustBytes(TRUST_LINES, otherIndex), otherIndex.key)
+  assert.equal(later.root, TRUST_LIST.root)
+  assert.deepEqual(await checkTrustProof({ ...good, body: withBody({ signing: later.signing }) }), { ...expected, time: T0 + 1 })
+  assert.deepEqual(await checkTrustProof({ ...good, path: `${TRUST_PATH}/${otherIndex.key}`, body: withBody({ signing: elsewhere.signing }) }), { ...expected, key: otherIndex.key })
 })
 
 test('it is made only on a trust list, for a profile the list holds', async () => {
@@ -131,6 +140,11 @@ test('a version the reader does not know is its own answer, apart from a proof t
   assert.deepEqual(await checkTrustProof({ ...good, body: withBody({ version: '2' }) }), { unknownVersion: '2' })
   assert.deepEqual(await checkTrustProof({ ...good, body: { version: 'next' } }), { unknownVersion: 'next' })
   assert.equal(await checkTrustProof({ ...good, label: OTHER_LABEL }), null)
+  // The path's key, the folder, the label and the profile id are looked at first: any of them in
+  // another spelling, and the answer is null, whatever the version.
+  for (const changed of [{ path: `${TRUST_PATH}/${index.key.toUpperCase()}` }, { folder: `1${tutor.folder}` }, { label: 7 }, { profileId: `1${PROFILE_ID}` }]) {
+    assert.equal(await checkTrustProof({ ...good, ...changed, body: { version: '2' } } as typeof good), null, Object.keys(changed)[0])
+  }
 })
 
 test('the entry in any other spelling is refused, and a field the reader does not know is skipped', async () => {

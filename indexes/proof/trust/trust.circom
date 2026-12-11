@@ -11,9 +11,9 @@ include "binary-merkle-root.circom";
 //
 // What is public, and who works it out: the reader takes `root` from the index's signing, which the
 // proof's entry carries, and `numbers` and the label they are copied from, as `fromHash`, from the
-// entry; `profileId` is the entry's, `labelHash` the hash of the label the folder's profile entry
-// states, and `madeFor` the hash of that folder (verifiers' madeForOf). All else is private: which
-// profile the numbers come from, above all.
+// entry; `profileId` from a verification proof it trusts, `labelHash` the hash of the label the
+// folder's profile entry states, and `madeFor` the hash of that folder (verifiers' madeForOf). All
+// else is private: which profile the numbers come from, above all.
 //
 // Why the numbers are the person's own, and land only on another of their profiles:
 //   - One proof secret stands behind both profiles: `profileId` must be Poseidon(secret,

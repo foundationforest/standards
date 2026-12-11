@@ -123,17 +123,22 @@ export async function checkTrustProof(input: { path: string; body: unknown; fold
   try {
     const { path, body, folder, label } = input
     if (typeof path !== 'string' || !path.startsWith(`${TRUST_PATH}/`)) return null
+    // What the reader brings, and the path's key, before the version: a version the reader does not
+    // know is an answer only for an entry it could otherwise check.
     const key = path.slice(TRUST_PATH.length + 1)
+    const publicKey = keyBytes(key)
+    const madeFor = madeForOf(folder)
+    if (!isText(label)) return null
+    const id = profileIdNumber(input.profileId)
     if (!isObject(body) || typeof body.version !== 'string') return null
     if (body.version !== TRUST_VERSION) return { unknownVersion: body.version }
     const signingBytes = bytesOf(body.signing)
     const { from, numbers } = body
-    if (!signingBytes || !isText(label) || !isText(from) || from === label || !isProof(body.proof)) return null
+    if (!signingBytes || !isText(from) || from === label || !isProof(body.proof)) return null
     if (!Array.isArray(numbers) || numbers.length !== WIDTH.trust || !numbers.every((n) => Number.isSafeInteger(n) && n >= 0 && n < BOUND)) return null
-    const signing = readSigning(signingBytes, keyBytes(key))
+    const signing = readSigning(signingBytes, publicKey)
     if (signing.kind !== 'trust') return null
-    const id = profileIdNumber(input.profileId)
-    const publicNumbers = [...numbers.map(BigInt), hashNumber(TEXT.profile(from)), signing.root, id, hashNumber(TEXT.profile(label)), madeForOf(folder)]
+    const publicNumbers = [...numbers.map(BigInt), hashNumber(TEXT.profile(from)), signing.root, id, hashNumber(TEXT.profile(label)), madeFor]
     if (!(await holds(TRUST_PROOF_KEY, publicNumbers, body.proof))) return null
     return { key, from, numbers: [...numbers], time: signing.time, days: signing.days }
   } catch {

@@ -248,7 +248,7 @@ test('a blank slot counts 0, even where the list holds a line for the profile id
   assert.equal(BigInt(publicSignals[1]!), poseidon2([BigInt(MINE['rooms/guest']), BLIND]))
 })
 
-test("it holds only on its own index's signing, under the key its path names", async () => {
+test('it holds only on a list the index key its path names has signed', async () => {
   // A proof made on another index's list holds under that index's key, and under no other.
   const otherList = readList(reportsBytes(REPORT_LINES, otherIndex), otherIndex.key)
   const other = await reportsProof({ seed: SEED, list: otherList, label: LABEL, artifacts: REPORTS })
@@ -264,6 +264,56 @@ test("it holds only on its own index's signing, under the key its path names", a
   assert.equal(await checkReportsProof({ ...good, body: { ...made.body, signing: TRUST_LIST.signing } }), null)
 })
 
+test('a proof speaks of its list: it holds on any signing of that list, and on none whose labels differ', async () => {
+  // The same lines and labels, signed again later and signed by another index key: the same root.
+  const later = readList(reportsBytes(REPORT_LINES, index, LABELS, T0 + 1), index.key)
+  const elsewhere = readList(reportsBytes(REPORT_LINES, otherIndex), otherIndex.key)
+  assert.equal(later.root, REPORTS_LIST.root)
+  assert.equal(elsewhere.root, REPORTS_LIST.root)
+  assert.deepEqual(await checkReportsProof({ ...good, body: { ...made.body, signing: later.signing } }), { ...expected, time: T0 + 1 })
+  assert.deepEqual(
+    await checkReportsProof({ ...good, path: `${REPORTS_PATH}/${otherIndex.key}`, body: { ...made.body, signing: elsewhere.signing } }),
+    { ...expected, key: otherIndex.key },
+  )
+  // The same lines under labels that differ, in the same two slices: in another order, or one more
+  // at the end. The root is the same; the labels are not, and the proof fails.
+  for (const labels of [[LABELS[1]!, LABELS[0]!, ...LABELS.slice(2)], [...LABELS, 'cars/driver']]) {
+    const other = readList(reportsBytes(REPORT_LINES, index, labels, T0 + 1), index.key)
+    assert.equal(other.root, REPORTS_LIST.root)
+    assert.equal(await checkReportsProof({ ...good, body: { ...made.body, signing: other.signing } }), null, labels.join(' '))
+  }
+})
+
+test("it is shown only on a profile whose label the signing names, so that profile's own reports are counted", async () => {
+  const walked = ['people', 'rooms/host', 'rooms/guest', 'jobs/worker']
+  const unwalked = readList(reportsBytes(REPORT_LINES, index, walked), index.key)
+  await assert.rejects(reportsProof({ seed: SEED, list: unwalked, label: LABEL, artifacts: REPORTS }), /label the signing names/)
+  // Made at the circuit, past the library: one slice, my 5 under rooms/guest, shown on my
+  // tutoring/tutor profile, whose own 2 no slot walks. It holds for its own public numbers; a
+  // reader refuses it.
+  const one = await sliceOf({ slice: walked, list: unwalked, sumIn: 0n, blindIn: 0n, blindOut: 0n })
+  assert.equal(one.counted, MINE['rooms/guest'])
+  assert.equal(await holds(REPORTS_PROOF_KEY, one.publicNumbers, one.proof), true)
+  const body = { signing: unwalked.signing, version: REPORTS_VERSION, total: one.counted, slices: [{ proof: one.proof }] }
+  assert.equal(await checkReportsProof({ ...good, body }), null)
+})
+
+test('a proof of three slices passes its hidden sums on twice, from 0 to the total', async () => {
+  const labels = [...LABELS, 'cars/driver', 'cars/rider', 'pets/sitter', 'pets/owner']
+  const list = readList(reportsBytes([...REPORT_LINES, { profileId: await profileId(SEED, 'pets/sitter'), numbers: [4] }], index, labels), index.key)
+  const three = await reportsProof({ seed: SEED, list, label: LABEL, artifacts: REPORTS })
+  assert.deepEqual(three.body.slices.map((s) => Object.keys(s).sort()), [['hiddenSum', 'proof'], ['hiddenSum', 'proof'], ['proof']])
+  // My 4 under pets/sitter are counted; their 3 under cars/driver, a label it names now, are not.
+  assert.equal(three.body.total, MY_TOTAL + 4)
+  const at = { ...good, body: three.body }
+  assert.deepEqual(await checkReportsProof(at), { ...expected, total: MY_TOTAL + 4, labels })
+  const [one, two, last] = three.body.slices
+  const withThree = (slices: unknown[]) => ({ ...at, body: { ...three.body, slices: slices as ReportsBody['slices'] } })
+  assert.equal(await checkReportsProof(withThree([one, { ...two, hiddenSum: String(BigInt(two!.hiddenSum!) + 1n) }, last])), null, 'the middle hidden sum changed')
+  assert.equal(await checkReportsProof(withThree([{ ...one, hiddenSum: two!.hiddenSum }, { ...two, hiddenSum: one!.hiddenSum }, last])), null, 'two hidden sums swapped')
+  assert.equal(await checkReportsProof(withThree([one, last])), null, 'the middle slice left out')
+})
+
 test('a root of 0 has no witness', async () => {
   const { input } = inputOf()
   await assert.rejects(prove({ ...input, root: 0n }), NO_WITNESS)
@@ -274,6 +324,11 @@ test('a version the reader does not know is its own answer, apart from a proof t
   assert.deepEqual(await checkReportsProof({ ...good, body: { version: 'next' } }), { unknownVersion: 'next' })
   assert.equal(await checkReportsProof({ ...good, label: OTHER_LABEL }), null)
   assert.equal(await checkReportsProof({ ...good, body: { ...made.body, version: 1 } }), null, 'a version is text')
+  // The path's key, the folder, the label and the profile id are looked at first: any of them in
+  // another spelling, and the answer is null, whatever the version.
+  for (const changed of [{ path: `${REPORTS_PATH}/${index.key.toUpperCase()}` }, { folder: `1${tutor.folder}` }, { label: 7 }, { profileId: `1${PROFILE_ID}` }]) {
+    assert.equal(await checkReportsProof({ ...good, ...changed, body: { version: '2' } } as typeof good), null, Object.keys(changed)[0])
+  }
 })
 
 /** The proof with BN254's base field added to its first coordinate: the same point to snarkjs, in other bytes. */

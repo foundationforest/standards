@@ -7,7 +7,7 @@ import { BN254_R, profileId, profileIdNumber } from '@foundationforest/keys'
 import { blocks } from '@foundationforest/hosts'
 import { base58 } from '@scure/base'
 import { END, MAX_LINES, listBytes, numberOf, readList } from '../src/list.ts'
-import { readSigning } from '../src/signing.ts'
+import { readSigning, signRoot } from '../src/signing.ts'
 import { DAYS, LABELS, REPORTS_LIST, REPORT_LINES, SEED, T0, TRUST_LINES, TRUST_LIST, index, otherIndex, reportsBytes, trustBytes } from './fixtures.ts'
 
 /** A profile id from a number: its 32 bytes, big-endian, in base58. */
@@ -79,6 +79,28 @@ test('an index cannot write two lines for one profile id, or for one number, or 
   assert.throws(() => reportsBytes([{ profileId: spell(low), numbers: [1] }, { profileId: spell(low + END), numbers: [1] }]), /two lines for one number/)
   assert.throws(() => reportsBytes([{ profileId: spell(END), numbers: [1] }]), /number is 0/)
   assert.throws(() => reportsBytes([{ profileId: spell(0n), numbers: [1] }]), /number is 0/)
+})
+
+test('an app refuses a list its index signed by hand with two lines for one number, or a line whose number is 0', () => {
+  /** A reports line's bytes, as an index serves it: the profile id's 32 bytes, then its number. */
+  const line = (id: bigint, n: number) => {
+    const out = Uint8Array.from({ length: 36 }, (_, i) => (i < 32 ? Number((id >> BigInt(8 * (31 - i))) & 0xffn) : 0))
+    new DataView(out.buffer).setUint32(32, n)
+    return out
+  }
+  // The index signs past listBytes, which would refuse these lines. readList refuses them before it
+  // works out any root, so the root signed is any the index likes.
+  const signed = (...lines: Uint8Array[]) => {
+    const signing = signRoot(index, { root: REPORTS_LIST.root, time: T0, days: DAYS, labels: LABELS })
+    const framed = blocks(Uint8Array.from(lines.flatMap((l) => [...l])))
+    return Uint8Array.from([...signing, ...framed])
+  }
+  const mine = profileIdNumber(REPORT_LINES[0]!.profileId)
+  assert.throws(() => readList(signed(line(mine, 1)), index.key), /do not make the root/, 'so framed, a line is read in')
+  assert.throws(() => readList(signed(line(mine, 1), line(mine, 9)), index.key), /two lines for one number/)
+  assert.throws(() => readList(signed(line(5n, 1), line(5n + END, 1)), index.key), /two lines for one number/)
+  assert.throws(() => readList(signed(line(0n, 1)), index.key), /number is 0/)
+  assert.throws(() => readList(signed(line(END, 1)), index.key), /number is 0/)
 })
 
 test('a line holds whole numbers below 2^32, as many as its list takes', () => {
