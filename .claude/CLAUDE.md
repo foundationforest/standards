@@ -1,5 +1,5 @@
-This repo is `standard`: the standards every Forest app shares (keys, proofs, folders,
-conversations, escrows).
+This repo is `standards`: the standards every Forest app shares (keys, hosts, conversations,
+verifiers, payments; `old/` and `proofs/` until indexes replaces them).
 Read `README.md` and the README of the directory you work in before any task.
 
 ## Words
@@ -11,14 +11,15 @@ item, knock, knock id, flag, address, label, scope, verifier, verifier key, veri
 verifier, verifier's signature, facts, fact, salt, facts list, verification proof, reports proof,
 trust proof, facts proof, made for, match number, check, host, host API, host check, service key,
 connector, private, locked (an entry, to a key), message, file, pay address, pay key, escrow,
-receipt, deal, index, fee payer, app, market, role, directory.
+receipt, deal, index, fee payer, app, shape, market, role, directory.
 Plain words, no em-dashes. The seed is a person's one secret, behind all their profiles, kept by
 their app; a profile is its profile id, its main key and its access keys; the proof secret is the
 only secret a proof takes; a verifier's signature is what a verifier signs for your number at it,
 kept private; a verification proof is what a profile shows; a fact is one of the facts a verifier
 signed, a name, a value and a salt, and a facts proof shows some of them to the one reader it is
-made for. The standard says entry: anything in a folder. Markets name the kinds (listing, review,
-vouch, report).
+made for. The standard says entry: anything in a folder. The shapes name the kinds (a listing, a
+review, a report and the rest); a market is a shape where two sides find each other. Category was
+the shapes' name for a few days: carry it into no new text.
 
 - Locked, never "sealed".
 - Seed means only a person's seed: a service's own is its secret. Where a FIPS function is named,
@@ -71,13 +72,13 @@ What an app that holds keys should know: `keys/README.md`. Never copy it here.
   or item numbers. Each pull request lands as one commit under its title.
 - The promises in each README change only when Carlos says so in a chat; never change one as a side
   effect of a task.
-- Content shapes are never defined in this repo: what a listing, a review or a market holds is
-  `foundationforest/markets`'s.
-- The repo is `keys/`, `verifiers/` (with its `proof/`), `hosts/`, `conversations/`, `indexes/` (with its
-  `proof/`), `old/` (`keys/`), `proofs/` (`verification/`, `reports/`, `trust/`, `facts/`), `payments/` (`escrows/`,
-  with its `solana/`), `README.md` and `LICENSE`, with `.github/`, `.claude/CLAUDE.md`, and the npm
-  workspace's `package.json`, `package-lock.json` and `tsconfig.base.json`. The README is the
-  standard.
+- Content shapes are never defined in this repo: what a listing, a review or a shape holds is
+  `foundationforest/shapes`'s.
+- The repo is `keys/`, `verifiers/` (with its `proof/`), `hosts/`, `conversations/`, `indexes/`
+  (with its `proof/`), `old/` (`keys/`), `proofs/` (`verification/`, `reports/`, `trust/`,
+  `facts/`), `payments/` (`escrows/`, with its `solana/`), `README.md` and `LICENSE`, with
+  `.github/`, `.claude/CLAUDE.md`, and the npm workspace's `package.json`, `package-lock.json` and
+  `tsconfig.base.json`. The README is the standard.
 - The standard is being rebuilt directory by directory. `keys/`, `verifiers/`, `hosts/`,
   `conversations/` and `indexes/` are new. `old/keys/` is the keys the services run, kept only so `proofs/` works
   until it is rebuilt: nothing new imports it. The repo README says at its top which directories are new, and is

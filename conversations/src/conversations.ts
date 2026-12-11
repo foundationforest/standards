@@ -15,8 +15,9 @@
 // The host numbers each item and keeps the time it took it: that order is the conversation's, and that
 // time the host's word. A reader's view of a conversation (viewConversation) is the start, the first
 // item that opens and is a start, when it names the host the items were read from, and every item a
-// member's key with `write-conversations` signed, taken by the host at or before that key's end. A
-// copy at another host counts for nothing: its start names the first.
+// member's key with `write-conversations` signed, taken by the host at or before that key's end,
+// whose signed text, its signature aside, does not already count. A copy at another host counts for
+// nothing: its start names the first.
 
 import { check, hkdf, lockWith, openWith, sign } from '@foundationforest/keys'
 import {
@@ -189,7 +190,7 @@ export async function openItem(item: Item, key: Uint8Array): Promise<OpenedItem>
 }
 
 /** Why an item does not count. */
-export type IgnoredItem = 'locked' | 'start' | 'host' | 'member' | 'unlisted' | 'signature'
+export type IgnoredItem = 'locked' | 'start' | 'host' | 'member' | 'unlisted' | 'signature' | 'repeat'
 
 /**
  * Whether signed text counts as its writer's: the profile entry given is its folder's, signed by its
@@ -228,13 +229,15 @@ export type ConversationView = {
  * A conversation as a reader takes it, from the rows it read at `host` and its key: the start is the
  * first item, in the host's order, that opens with the key and is a start, and counts only when it
  * names that host and its starter's key signed it (checkWriter); a second start counts for nothing,
- * nor does anything before the start. Then an item after it counts when its writer is a member and
- * checkWriter passes at the host's time. `profileOf` is asked once a folder.
+ * nor does anything before the start. Then an item after it counts when its writer is a member,
+ * checkWriter passes at the host's time, and its signed text, its signature aside, does not already
+ * count. `profileOf` is asked once a folder. `before`, the view of the items read before these, for a
+ * reader that reads only the items after its cursor: its start, and what it counted, carry over.
  */
-export async function viewConversation(host: string, rows: ItemRow[], key: Uint8Array, profileOf: ProfileOf): Promise<ConversationView> {
+export async function viewConversation(host: string, rows: ItemRow[], key: Uint8Array, profileOf: ProfileOf, before?: ConversationView): Promise<ConversationView> {
   const address = await addressOf(key)
   const origin = normalizeOrigin(host)
-  const ignored = new Map<number, IgnoredItem>()
+  const ignored = new Map<number, IgnoredItem>(before?.ignored)
   const profiles = new Map<string, Entry | null>()
   const profile = async (folder: string) => {
     if (!profiles.has(folder)) profiles.set(folder, (await profileOf(folder)) ?? null)
@@ -249,8 +252,8 @@ export async function viewConversation(host: string, rows: ItemRow[], key: Uint8
       ignored.set(row.number, 'locked')
     }
   }
-  const view: ConversationView = { address, start: null, members: [], items: [], ignored, profiles }
-  const first = opened.find((r) => r.opened.kind === 'start')
+  const view: ConversationView = { address, start: before?.start ?? null, members: before?.members ?? [], items: [...(before?.items ?? [])], ignored, profiles }
+  const first = before ? undefined : opened.find((r) => r.opened.kind === 'start')
   if (first) {
     // A copy read at another host than the start names counts for nothing.
     const why = (first.opened.fields as StartFields).host !== origin ? 'host' : checkWriter(first.opened.signed, await profile(first.opened.fields.folder), first.time)
@@ -260,6 +263,8 @@ export async function viewConversation(host: string, rows: ItemRow[], key: Uint8
       view.members = (first.opened.fields as StartFields).members
     }
   }
+  // The signed text of each item that counts, its signature aside, carried over from `before`.
+  const counted = new Set<string>(view.items.map((row) => row.opened.signed.text))
   for (const row of opened) {
     if (row === view.start) {
       view.items.push(row)
@@ -278,7 +283,12 @@ export async function viewConversation(host: string, rows: ItemRow[], key: Uint8
     }
     const why = checkWriter(row.opened.signed, await profile(folder), row.time)
     if (why) ignored.set(row.number, why)
-    else view.items.push(row)
+    else if (counted.has(row.opened.signed.text)) ignored.set(row.number, 'repeat')
+    else {
+      view.items.push(row)
+      counted.add(row.opened.signed.text)
+    }
   }
+  if (before) view.profiles = new Map([...before.profiles, ...profiles])
   return view
 }
