@@ -8,11 +8,12 @@
     "verifiers",
     "hosts",
     "conversations",
+    "indexes",
     "proofs",
     "payments/escrows/solana/client"
   ],
   "scripts": {
-    "build": "npm run build -w old/keys && npm run build -w keys && npm run build -w verifiers && npm run build -w hosts && npm run build -w conversations && npm run build -w proofs && npm run build -w payments/escrows/solana/client",
+    "build": "npm run build -w old/keys && npm run build -w keys && npm run build -w verifiers && npm run build -w hosts && npm run build -w conversations && npm run build -w indexes && npm run build -w proofs && npm run build -w payments/escrows/solana/client",
     "check": "npm run check --workspaces"
   },
   "devDependencies": {
