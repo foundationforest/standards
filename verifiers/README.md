@@ -296,6 +296,11 @@ console.log(await checkFactsProof({ body: facts, ...shown, to: 'the reader', old
 
 The proofs are async; signing and checking a signature are not.
 
+An app that only signs or checks a signature imports the same names from
+`@foundationforest/verifiers/signature`: `verifierKey`, `signPerson`, `checkSignature`,
+`readSignature`, `signaturePath`, `factsNumber` and `newFact`, with their constants and types. That
+entry loads no proving library (snarkjs, about 570 KB).
+
 ## Run it
 
 ```
