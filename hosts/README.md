@@ -272,10 +272,10 @@ another host.
 
 | Request | Body, and its `content-type` | Answer |
 |---|---|---|
-| `POST /v1/entries` | entries back to back, `application/octet-stream` | 200, `application/x-ndjson`: one `{i, id?, ok, error?, message?}` a line, a refused entry's too |
+| `POST /v1/entries` | entries back to back, `application/octet-stream` | 200, `application/x-ndjson`: one `{i, id?, ok, error?, message?, payment?}` a line, a refused entry's too |
 | `POST /v1/folder` | `{ "folder": <folder id>, "paths"?: [<path>, …], "after"?: <cursor> }`, `application/json` | 200, `application/octet-stream`: that folder's entries after the cursor, in the order taken |
 | `GET /v1/entries?after=<cursor>` | none | the same, for every entry the host holds after the cursor |
-| `PUT /v1/files/<sha256>` | the raw bytes, their type | `{ok, error?, message?}`, `application/json`: 200 when taken, 400 when refused, 413 when too large, 503 when busy |
+| `PUT /v1/files/<sha256>` | the raw bytes, their type | `{ok, error?, message?, payment?}`, `application/json`: 200 when taken, 400 when refused, 413 when too large, 503 when busy |
 | `GET /v1/files/<sha256>` | none | 200, the bytes, with the type they came in with, or a redirect to them (Files); or 404 |
 
 [conversations](../conversations/README.md) adds six more, for conversations, knocks and flags.
@@ -305,7 +305,9 @@ header, `forest-payment`. What it holds, what the host charges for and how it is
 host's own. A host that charges MAY refuse what comes without a payment it takes, by its own choice
 [`refused`], where the steps below let it. `write` and `upload` take a `payment`: a function given
 the host's origin and the bytes one request carries, called for each request, whose answer, if any,
-is that request's header.
+is that request's header. On the way back, a refusal MAY carry one field, `payment`, beside its code
+and message: what it holds is the host's own, as the header's is, and `write` and `upload` give it
+as it came.
 
 `checkEntryIn` does steps 2 to 4 below, against the host as it stands (`Here`): its clock, its
 origin, and lookups into what it holds that answer at once, so a host checks and keeps in one
