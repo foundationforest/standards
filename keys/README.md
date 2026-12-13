@@ -100,9 +100,13 @@ Each profile has one main key: SLH-DSA-SHA2-128f (FIPS 205), a signature that re
   `PK.seed` in that order, 16 bytes each, as FIPS 205's `slh_keygen_internal` takes them.
 - **Its public key** is 32 bytes. In base58, it is the folder id, where the profile's folder lives
   ([hosts](../hosts/README.md)).
-- **It signs one thing only:** the profile entry, which lists the profile's access keys. It signs
-  the bytes as they are, with an empty context (FIPS 205's `slh_sign`), a signature 17,088 bytes
-  long.
+- **It signs two things:** the profile entry, which lists the profile's access keys, and a
+  handshake, which the shapes define. It signs the bytes as they are, with an empty context
+  (FIPS 205's `slh_sign`), a signature 17,088 bytes long.
+- **One rule keeps the two apart.** What the main key signs is the canonical text of one object. A
+  profile entry's has `path` equal to `profile` (in the blocks hosts sign an entry in); anything else
+  the main key signs has no `path`. So nothing it signs can be read as a profile entry but a profile
+  entry, and it signs no other entry ([hosts](../hosts/README.md)).
 - **Why this math.** It is the most cautious choice there is, and it cannot be changed later, since
   the folder lives at it. 128f is its normal level, in the variant that signs fast.
 - **Why it signs so little.** Its signatures are large, so it only says which keys may act, and
@@ -136,7 +140,7 @@ out, to the person's own app, an AI app, a service or another person.
 
 | Signature | Who makes it | Size | Where |
 |---|---|---|---|
-| The main key's | SLH-DSA-SHA2-128f | 17,088 bytes | The profile entry |
+| The main key's | SLH-DSA-SHA2-128f | 17,088 bytes | The profile entry, and a handshake |
 | An access key's | Ed25519 (RFC 8032) | 64 bytes | Everything else |
 
 - **Signing.** The library adds no randomness (`sign`, as RFC 8032 signs; `signMain`, `slh_sign`'s
@@ -236,7 +240,7 @@ import { accessKey, check, lock, mainKey, newAccessKeyId, newSeed, open, profile
 
 const seed = newSeed()                                     // 32 random bytes, kept by the app
 const id = await profileId(seed, 'tutoring/tutor')         // the same for this seed and label
-const main = await mainKey(seed, 'tutoring/tutor')         // signs only the profile entry
+const main = await mainKey(seed, 'tutoring/tutor')         // signs the profile entry and a handshake
 const key = await accessKey(main.secret, newAccessKeyId()) // key.secret goes to whoever it is for
 const bytes = new TextEncoder().encode('hello')
 check(key.signing, bytes, sign(key, bytes))                // true
