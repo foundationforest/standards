@@ -296,10 +296,11 @@ console.log(await checkFactsProof({ body: facts, ...shown, to: 'the reader', old
 
 The proofs are async; signing and checking a signature are not.
 
-An app that only signs or checks a signature imports the same names from
-`@foundationforest/verifiers/signature`: `verifierKey`, `signPerson`, `checkSignature`,
-`readSignature`, `signaturePath`, `factsNumber` and `newFact`, with their constants and types. That
-entry loads no proving library (snarkjs, about 570 KB).
+An app that only signs or checks a signature imports those functions from
+`@foundationforest/verifiers` like any other, and loads no proving library: snarkjs, about 570 KB,
+loads only when a proof is made or checked, and the package is marked free of side effects, so a
+bundler leaves out what an app does not use. `pointOf` gives the point a verifier key names, and
+throws for anything that is not one key's only spelling.
 
 ## Run it
 

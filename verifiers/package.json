@@ -5,6 +5,7 @@
   "description": "What any verifier follows: its key on Baby Jubjub, the signature it makes for a person's number at it without learning who they are, a list of facts under that signature, and the two proofs a person's device makes from it, each naming the profile's folder: the verification proof, kept in that folder or made for one reader, and the facts proof, made for one reader. Each proof's circuit, setup and check.",
   "license": "Apache-2.0",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "node": ">=22.18"
   },
@@ -12,10 +13,6 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./signature": {
-      "types": "./dist/signature-only.d.ts",
-      "default": "./dist/signature-only.js"
     },
     "./package.json": "./package.json"
   },
