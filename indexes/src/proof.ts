@@ -1,11 +1,14 @@
 // What both proofs share: a Groth16 proof as the 256 bytes a folder carries it in, and making one
 // with snarkjs. verifiers/ spells its proofs the same way, in its src/proof.ts, which it does not
-// export: these are its lines, carried here.
+// export: these are its lines, carried here. snarkjs, about 570 KB, loads only inside the two
+// functions that make or check a proof, so an app that only takes in an index's lists never loads it.
 
 import { bytesOf } from '@foundationforest/hosts'
 import { base64urlnopad } from '@scure/base'
-import { groth16 } from 'snarkjs'
 import type { Artifacts } from '@foundationforest/verifiers'
+
+/** snarkjs's Groth16, loaded the first time a proof is made or checked. */
+const groth16 = async () => (await import('snarkjs')).groth16
 
 /** BN254's base field: a proof's coordinates are below it. */
 export const BN254_P = 21888242871839275222246405745257275088696311157297823662689037894645226208583n
@@ -25,7 +28,7 @@ export type SnarkjsProof = {
  * in base64url without padding.
  */
 export async function prove(input: Record<string, unknown>, want: bigint[], artifacts: Artifacts): Promise<string> {
-  const { proof, publicSignals } = (await groth16.fullProve(input, artifacts.wasm, artifacts.zkey)) as { proof: SnarkjsProof; publicSignals: string[] }
+  const { proof, publicSignals } = (await (await groth16()).fullProve(input, artifacts.wasm, artifacts.zkey)) as { proof: SnarkjsProof; publicSignals: string[] }
   if (publicSignals.length !== want.length || publicSignals.some((s, i) => BigInt(s) !== want[i])) throw new Error('the proof carries other public numbers than the ones asked for')
   return base64urlnopad.encode(proofBytes(proof))
 }
@@ -35,7 +38,7 @@ export async function holds(key: unknown, publicNumbers: bigint[], proof: unknow
   const bytes = bytesOf(proof, PROOF_LENGTH)
   if (!bytes) return false
   try {
-    return await groth16.verify(key, publicNumbers.map(String), proofFromBytes(bytes))
+    return await (await groth16()).verify(key, publicNumbers.map(String), proofFromBytes(bytes))
   } catch {
     return false
   }

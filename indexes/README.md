@@ -295,6 +295,11 @@ console.log(await checkTrustProof({ ...t, ...shown })) // { key: index.key, from
 
 The proofs and their checks are async; writing and taking in a list are not.
 
+An app that only writes or takes in a list imports those functions from `@foundationforest/indexes`
+like any other, and loads no proving library: snarkjs, about 570 KB, loads only when a proof is
+made or checked, and the package is marked free of side effects, so a bundler leaves out what an
+app does not use.
+
 ## Run it
 
 ```
