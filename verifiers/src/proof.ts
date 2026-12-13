@@ -1,9 +1,12 @@
 // What both proofs share: a Groth16 proof as the 256 bytes a folder or a message carries it in, and
-// making one with snarkjs.
+// making one with snarkjs. snarkjs, about 570 KB, loads only inside the two functions that make or
+// check a proof, so an app that only signs or checks a signature never loads it.
 
 import { base64urlnopad } from '@scure/base'
-import { groth16 } from 'snarkjs'
 import { decode } from './signature.ts'
+
+/** snarkjs's Groth16, loaded the first time a proof is made or checked. */
+const groth16 = async () => (await import('snarkjs')).groth16
 
 /** BN254's base field: a proof's coordinates are below it. */
 export const BN254_P = 21888242871839275222246405745257275088696311157297823662689037894645226208583n
@@ -29,7 +32,7 @@ export type SnarkjsProof = {
  * in base64url without padding.
  */
 export async function prove(input: Record<string, unknown>, want: bigint[], artifacts: Artifacts): Promise<string> {
-  const { proof, publicSignals } = (await groth16.fullProve(input, artifacts.wasm, artifacts.zkey)) as { proof: SnarkjsProof; publicSignals: string[] }
+  const { proof, publicSignals } = (await (await groth16()).fullProve(input, artifacts.wasm, artifacts.zkey)) as { proof: SnarkjsProof; publicSignals: string[] }
   if (publicSignals.length !== want.length || publicSignals.some((s, i) => BigInt(s) !== want[i])) throw new Error('the proof carries other public numbers than the ones asked for')
   return base64urlnopad.encode(proofBytes(proof))
 }
@@ -39,7 +42,7 @@ export async function holds(key: unknown, publicNumbers: bigint[], proof: unknow
   const bytes = typeof proof === 'string' && /^[A-Za-z0-9_-]{342}$/.test(proof) ? decode(proof) : null
   if (!bytes) return false
   try {
-    return await groth16.verify(key, publicNumbers.map(String), proofFromBytes(bytes))
+    return await (await groth16()).verify(key, publicNumbers.map(String), proofFromBytes(bytes))
   } catch {
     return false
   }
