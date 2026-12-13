@@ -5,6 +5,7 @@
   "description": "What an index publishes, its reports list and its trust list, each signed with its index key; how an app takes one in; and the two proofs a person's device makes from them on profile ids, each kept in the folder of the profile it is shown on: the reports proof and the trust proof. Each proof's circuit, setup and check.",
   "license": "Apache-2.0",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "node": ">=22.18"
   },
