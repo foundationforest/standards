@@ -349,8 +349,8 @@ dropping what no longer counts once it keeps something.
    the key with `write` and no `end` [`unlisted`]; that key signed it [`signature`]; and it would
    become current, dated at or after `start` and newer than the entry the host holds at its path
    [`older`].
-5. A host MAY refuse an entry larger than it takes [`size`], or by its own choice [`refused`]. It
-   MUST NOT refuse a profile entry for a folder it holds, no larger than the one it holds, so a
+5. A host MAY refuse an entry larger than it takes [`size`], or by its own choice [`refused`], or
+   because it stopped the folder writing there [`stopped`]. It MUST NOT refuse a profile entry for a folder it holds, no larger than the one it holds, so a
    person can always leave, or make an update that does not grow. A profile entry that makes it hold
    a folder, the folder's first or one coming back, is joining, its own choice, so joining can cost.
    Only after step 1 does a host know whether an entry is a profile entry, and for which folder.

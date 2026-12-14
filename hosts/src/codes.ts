@@ -32,6 +32,7 @@ export const CODES = [
   'older',
   'elsewhere',
   'size',
+  'stopped',
   // Hosts, taking a file in
   'unnamed',
   'hash',
