@@ -42,7 +42,7 @@ export type CheckOptions = {
 /** What the host refused by its own choice, as the host API lets it: the check stops there, unchecked. */
 export class Unchecked extends Error {}
 /** The codes a host may answer by its own choice. */
-export const OWN_CHOICE = ['refused', 'size', 'batch']
+export const OWN_CHOICE = ['refused', 'size', 'batch', 'stopped']
 export const MINUTE = 60_000
 /** Every right but read: the check's keys write entries, read and write conversations. */
 const ALL: Right[] = ['write', 'read-conversations', 'write-conversations']

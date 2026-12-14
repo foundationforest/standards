@@ -23,9 +23,10 @@ import { type View, viewFolder } from './view.ts'
 /**
  * A host's answer to one unit of a request, an entry or what a package built on hosts sends: its
  * place in the request, the entry's id there (or the number a package's unit was given), and why not
- * if not taken.
+ * if not taken, with, on a refusal, the host's own `payment` field when it gives one (README.md,
+ * Payment).
  */
-export type Result = { i: number; id?: string; number?: number; ok: boolean; error?: string; message?: string }
+export type Result = { i: number; id?: string; number?: number; ok: boolean; error?: string; message?: string; payment?: unknown }
 /** What to read: after a cursor; one folder's, and only the paths asked under it, if asked. */
 export type ReadOptions = { after?: number; folder?: string; paths?: string[] }
 /** What one host made of a write: its status and its results; or, where it could not be reached, status 0 and `unreachable`, with why. */
@@ -359,8 +360,8 @@ export async function readFolder(hosts: string[], folder: string, now: number, h
   return { ...viewFolder(folder, found, now), failed, refused }
 }
 
-/** A host's answer to a request about one thing (a file, or what a package built on hosts asks): ok, or why not; or, where it could not be reached, status 0 and `unreachable`, with why. */
-export type Outcome = { host: string; status: number; ok: boolean; error?: string; message?: string }
+/** A host's answer to a request about one thing (a file, or what a package built on hosts asks): ok, or why not, with the host's own `payment` field when it gives one; or, where it could not be reached, status 0 and `unreachable`, with why. */
+export type Outcome = { host: string; status: number; ok: boolean; error?: string; message?: string; payment?: unknown }
 
 /**
  * Upload a file's bytes to each of a folder's hosts (PUT /v1/files/<sha256>), as `type`. A host

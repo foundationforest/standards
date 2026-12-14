@@ -161,9 +161,9 @@ folder, id and count.
 
 | Request | Body | Answer |
 |---|---|---|
-| `POST /v1/items` | items back to back | NDJSON, one `{i, number?, ok, error?, message?}` a line |
+| `POST /v1/items` | items back to back | NDJSON, one `{i, number?, ok, error?, message?, payment?}` a line |
 | `POST /v1/conversation` | `{ "address": <address>, "after"?: <number> }` | that conversation's items after the number, in order |
-| `POST /v1/knocks` | knocks back to back | NDJSON, one `{i, ok, error?, message?}` a line |
+| `POST /v1/knocks` | knocks back to back | NDJSON, one `{i, ok, error?, message?, payment?}` a line |
 | `POST /v1/flags` | `[{ "to", "knock" }, …]`, JSON | NDJSON, one `{i, ok, error?, message?}` a line |
 | `POST /v1/knocks/list` | a signed list request | the folder's knocks after the cursor it names |
 | `POST /v1/knocks/remove` | a signed remove request | `{ok, error?, message?}` |
@@ -179,8 +179,9 @@ folder, id and count.
 - `addItems`, `leaveKnocks` and `raiseFlags` send a request the host refuses as too large again in
   halves.
 - **Payment.** `POST /v1/items` and `POST /v1/knocks` MAY carry `forest-payment`, as an entry's
-  write does; `addItems`, `leaveKnocks` and `knockMembers` take a `payment`. A flag, a list and a
-  remove carry none.
+  write does; `addItems`, `leaveKnocks` and `knockMembers` take a `payment`. A refusal of an item or
+  a knock MAY carry the host's own `payment` field, as hosts' does. A flag, a list and a remove carry
+  none.
 - **Files.** A host takes a file's bytes, by hosts' Taking a file in, when an item it holds names
   them too.
 

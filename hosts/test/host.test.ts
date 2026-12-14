@@ -220,6 +220,19 @@ describe('the host API over HTTP', () => {
     assert.equal(v.current.get('listing/maths')?.id, maths.id)
   })
 
+  test("a refusal's `payment` field, the host's own, reaches the caller of a write and an upload as it came", async () => {
+    const refusing: typeof fetch = async (input) => {
+      const own = { price: 'the host’s own' }
+      return String(input).includes('/v1/files/')
+        ? Response.json({ ok: false, error: 'refused', message: 'the host’s own words', payment: own }, { status: 400 })
+        : new Response(`${JSON.stringify({ i: 0, ok: false, error: 'refused', message: 'the host’s own words', payment: own })}\n`, { headers: { 'content-type': 'application/x-ndjson' } })
+    }
+    const [written] = await write([h1.url], [entry(asPhone, 'listing/p', listingBody('p'), T0 + 3)], { fetch: refusing })
+    assert.deepEqual(written!.results, [{ i: 0, ok: false, error: 'refused', message: 'the host’s own words', payment: { price: 'the host’s own' } }])
+    const [uploaded] = await upload([h1.url], utf8('x'), 'text/plain', { fetch: refusing })
+    assert.deepEqual(uploaded, { host: h1.url, status: 400, ok: false, error: 'refused', message: 'the host’s own words', payment: { price: 'the host’s own' } })
+  })
+
   test('a host that cannot be reached is `unreachable` to a write and an upload, and the others still get theirs', async () => {
     const maths = (await readAll(h1.url, { folder: FOLDER })).entries.find((e) => e.fields.path === 'listing/maths')!
     const outcomes = await write(['http://127.0.0.1:9', h1.url], [maths])
