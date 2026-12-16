@@ -2,7 +2,7 @@
 
 The rules every Forest app and service shares. They fix only what two strangers' software must agree on: how a seed makes keys, how a folder is written and read, how profiles talk, what a verifier signs, what an index publishes. Each directory holds one page of exact rules, a library that follows them, and tests that try to break them.
 
-New here? The map of all of Forest is on [the front page](https://github.com/foundationforest). For now Forest is a test network, so anything here can still change.
+New here? Forest's own words are defined once, in [Words](WORDS.md). The map of all of Forest is on [the front page](https://github.com/foundationforest). For now Forest is a test network, so anything here can still change.
 
 Found a hole, or something unclear? [Open an issue](https://github.com/foundationforest/standards/issues/new/choose), or write to support@forest.foundation.
 
@@ -14,7 +14,7 @@ A host, verifier or index that misbehaves in plain sight loses people, because t
 
 | Not in here | Whose choice it is |
 |---|---|
-| Prices, limits, how long things are kept | Each host |
+| Prices and limits | Each host |
 | Whom to check, and how | Each verifier |
 | What counts, and how it ranks | Each index |
 | What a listing or a review holds | Each market's shape, in [shapes](https://github.com/foundationforest/shapes) |
@@ -24,16 +24,16 @@ A host, verifier or index that misbehaves in plain sight loses people, because t
 
 | Directory | What it fixes | Who follows it | One that follows it |
 |---|---|---|---|
-| [keys](keys/README.md) | How one seed makes every id and key, and how things are signed and locked. The same seed gives the same profiles in any app. | Any app that holds a seed | [app](https://github.com/foundationforest/app) |
+| [keys](keys/README.md) | How one seed makes every id and key, and how things are signed and locked. The same seed gives the same profiles in any app. | Any app that holds a seed, and anyone checking a signature | [app](https://github.com/foundationforest/app) |
 | [hosts](hosts/README.md) | How a profile's folder is written, kept and read. Every reader checks every signature itself. | Hosts and apps | [services/host](https://github.com/foundationforest/services/tree/main/host) |
 | [hosts/conversations](hosts/conversations/README.md) | How profiles talk: conversations, and the knock, a small note that tells you one is waiting. A host carries them and cannot read them. | Hosts and apps | [services/host](https://github.com/foundationforest/services/tree/main/host) |
 | [verifiers](verifiers/README.md) | What a verifier signs, and the two proofs your device makes from it: that a checked person is behind a profile, and, for one reader you choose, facts about you such as your name. | Verifiers, apps, anyone checking a proof | [services/verifier](https://github.com/foundationforest/services/tree/main/verifier) |
-| [indexes](indexes/README.md) | What an index must publish, and the two proofs your device makes from it. One adds up the reports on all your profiles. The other carries your trust from one profile to another. Neither shows which profiles are yours. | Indexes, apps, anyone checking a proof | [services/index](https://github.com/foundationforest/services/tree/main/index) |
+| [indexes](indexes/README.md) | What an index must publish, and the two proofs your device makes from it. One adds up the reports on your profiles in the markets the index counts. The other carries your trust from one profile to another. Neither shows which profiles are yours. | Indexes, apps, anyone checking a proof | [services/index](https://github.com/foundationforest/services/tree/main/index) |
 | [payments](payments/README.md) | Parked. Nothing in it is in use. | | |
 
 ## How each page is laid out
 
-Every directory's README opens with **In short**, a few lines on what the part is and why, then the same seven sections: What it is, How it works, Use it, Run it, Promises, Limits, FAQ. If you read only two sections, read **Promises** (what the part guarantees to anyone building on it, with tests that try to break each promise) and **Limits** (where the part stops).
+Every directory's README (but parked payments) opens with **In short**, a few lines on what the part is and why, then the same seven sections: What it is, How it works, Use it, Run it, Promises, Limits, FAQ. If you read only two sections, read **Promises** (what the part guarantees to anyone building on it, with tests that try to break each promise) and **Limits** (where the part stops).
 
 ## Run it
 

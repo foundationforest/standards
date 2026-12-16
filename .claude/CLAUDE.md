@@ -72,8 +72,8 @@ What an app that holds keys should know: `keys/README.md`. Never copy it here.
 - Content shapes are never defined in this repo: what a listing, a review or a shape holds is
   `foundationforest/shapes`'s.
 - The repo is `keys/`, `verifiers/` (with its `proof/`), `hosts/` (with its `conversations/`),
-  `indexes/` (with its `proof/`), `payments/` (`escrows/`, with its `solana/`), `README.md` and
-  `LICENSE`, with
+  `indexes/` (with its `proof/`), `payments/` (`escrows/`, with its `solana/`), `README.md`,
+  `WORDS.md` (each Forest word defined once, linked from the org front page) and `LICENSE`, with
   `.github/`, `.claude/CLAUDE.md`, and the npm workspace's `package.json`, `package-lock.json` and
   `tsconfig.base.json`. The README is the standard.
 - The repo README is rewritten last.
@@ -82,9 +82,12 @@ What an app that holds keys should know: `keys/README.md`. Never copy it here.
   something is configured for it.
 - One README per level: the repo's, and one in each directory. Each explains at its own altitude
   and says a thing once, at the lowest level that explains it; the others link to it.
-- The repo README is The picture, The directories, What's not here, Who decides what, How it
-  changes, For builders and Limits. Who decides what lives only there.
-- Each directory's README, in this order: What it is (one paragraph, in the repo README's words,
+- The repo README is the map of this repo: what goes in and what stays out, the directories in
+  reading order, how each page is laid out, Run it, and how it changes. The map of all of Forest is
+  the org front page (foundationforest/.github, profile/README.md); never repeat it here.
+- Each directory's README opens with In short: a few lines on what the part is, why it is a shared
+  rule, what it makes impossible, what it leaves open, where it stops, and how to try it, never
+  claiming more than the text below it. Then, in this order: What it is (one paragraph, in the repo README's words,
   never why Forest exists); How it works (the substance, tables and short lists over prose); Use it
   (one short example that runs); Run it (the commands, and one line on what test/ covers, never test
   by test); Promises (at most five, each one a stranger can check); Limits (only what is real today,

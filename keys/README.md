@@ -6,7 +6,7 @@ Part of [Forest's standard](../README.md).
 
 - **What:** The recipe that turns one secret, your seed, into everything a person needs: a separate profile for each role, the key that speaks for each profile, and the keys you hand out for daily work. It also fixes how things are signed and locked (encrypted), so what one app makes, any other can check.
 - **Why it is a shared rule:** If every app made keys its own way, your profiles would be stuck in the app that made them. With one recipe, the same seed opens the same profiles in any app, so leaving an app costs nothing.
-- **Makes impossible:** Getting the seed back from anything made with it. Telling from two of your profiles that they are one person's. ([Promises](#promises))
+- **Makes impossible:** Getting the seed back from anything made with it. Telling from two of your profiles that they are one person's, as long as your seed and its proof secret stay yours. ([Promises](#promises))
 - **Leaves open:** how an app keeps your seed, and which profiles it makes for you.
 - **Stops:** It trusts the app that holds the seed: whoever has the seed has every profile. There is no recovery: lose the seed and its profiles are gone, because nobody else ever had them. Everyday signatures would not survive a quantum computer; the main key would. ([Limits](#limits))
 - **Try it:** `npm ci && npm run build` at the repo's root, then `cd keys && npm test`. Node 22.18 or later.
@@ -294,7 +294,7 @@ example above.
 
 - It trusts the app that holds the seed to keep it, and show it to no one else: labels are public,
   so whoever has the seed has every profile, and nothing takes it back.
-- It trusts its pieces, used unchanged: Web Crypto, `@noble/post-quantum`, `@noble/curves`,
+- It trusts its libraries, used unchanged: Web Crypto, `@noble/post-quantum`, `@noble/curves`,
   `@noble/hashes`, `@scure/base`, `@scure/bip39`, `poseidon-lite`, `hpke` and `@panva/hpke-noble`.
 - No recovery: lose the seed, and every profile is gone; nobody else has them to reset.
 - No rotation: a leaked main key loses that profile for good, though it reaches no other profile.
