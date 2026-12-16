@@ -50,7 +50,7 @@ An ordinary signing key: Ed25519 (RFC 8032), checked by keys' one rule
 ### The signing
 
 What an index signs with a list's root: signed text, framed as
-[conversations](../conversations/README.md#conversations) frames it. Three blocks, each its length
+[conversations](../hosts/conversations/README.md#conversations) frames it. Three blocks, each its length
 in 4 bytes, big-endian, then its bytes: the text, an empty block, and the index key's signature,
 which covers the first two with their lengths.
 

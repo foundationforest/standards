@@ -1,5 +1,5 @@
 This repo is `standards`: the standards every Forest app shares (keys, hosts, conversations,
-verifiers, payments; `old/` and `proofs/` until indexes replaces them).
+verifiers, indexes, payments).
 Read `README.md` and the README of the directory you work in before any task.
 
 ## Words
@@ -27,10 +27,7 @@ the shapes' name for a few days: carry it into no new text.
 - Profile id, never "address", for a profile. Proof secret, never "seed's number". Number at a
   verifier, never "stamp number". Verifier's signature, never "stamp". Verification proof, never
   "verification" alone or "badge".
-- `old/` and `proofs/` keep the words of the version the services run (address for a profile,
-  seed's number, stamp, stamp number, verification) until each is rebuilt. Carry none of them into
-  new text.
-- Directory, never "folder", for `keys/`, `verifiers/`, `hosts/`, `proofs/`, `payments/` and the
+- Directory, never "folder", for `keys/`, `verifiers/`, `hosts/`, `indexes/`, `payments/` and the
   rest of the repo's tree: in Forest, a folder is a profile's.
 - Never "record" for what a folder holds (it is an entry), "signer" (a chain's transaction signer
   keeps the chain's word, in payments/escrows/), "permission", "hosts record" (hosts are the profile
@@ -74,15 +71,12 @@ What an app that holds keys should know: `keys/README.md`. Never copy it here.
   effect of a task.
 - Content shapes are never defined in this repo: what a listing, a review or a shape holds is
   `foundationforest/shapes`'s.
-- The repo is `keys/`, `verifiers/` (with its `proof/`), `hosts/`, `conversations/`, `indexes/`
-  (with its `proof/`), `old/` (`keys/`), `proofs/` (`verification/`, `reports/`, `trust/`,
-  `facts/`), `payments/` (`escrows/`, with its `solana/`), `README.md` and `LICENSE`, with
+- The repo is `keys/`, `verifiers/` (with its `proof/`), `hosts/` (with its `conversations/`),
+  `indexes/` (with its `proof/`), `payments/` (`escrows/`, with its `solana/`), `README.md` and
+  `LICENSE`, with
   `.github/`, `.claude/CLAUDE.md`, and the npm workspace's `package.json`, `package-lock.json` and
   `tsconfig.base.json`. The README is the standard.
-- The standard is being rebuilt directory by directory. `keys/`, `verifiers/`, `hosts/`,
-  `conversations/` and `indexes/` are new. `old/keys/` is the keys the services run, kept only so `proofs/` works
-  until it is rebuilt: nothing new imports it. The repo README says at its top which directories are new, and is
-  rewritten last.
+- The repo README is rewritten last.
 - Keep the docs true in the same pull request: a change that makes a README wrong fixes it. A README
   says only what the code does. Devnet is named only inside payments/escrows/, and only where
   something is configured for it.
@@ -108,9 +102,10 @@ What an app that holds keys should know: `keys/README.md`. Never copy it here.
 - Run what `.github/workflows/checks.yml` runs before you push (Node 22.18 or later; Solana CLI
   4.2.2; circom 2.2.3); the commands are there. A test that skips fails CI: the summary must say
   `# skipped 0`. `npm ci` at the root installs every package, and `npm run build` there builds
-  old/keys, keys, verifiers, hosts, conversations, indexes, proofs and payments/escrows/solana/client to their
-  `dist/`, in that order, so each is built before a package that imports it. Then, in each package,
-  `npm run check` and `npm test`; in verifiers, indexes and proofs, `npm run fetch` and `npm run compile`
+  keys, verifiers, hosts, hosts/conversations, indexes and payments/escrows/solana/client to their
+  `dist/`, in that order, so each is built before a package that imports it. It names hosts by its
+  package name: `-w hosts`, a path, also selects hosts/conversations. Then, in each package,
+  `npm run check` and `npm test`; in verifiers and indexes, `npm run fetch` and `npm run compile`
   first.
 
 The slower check, the escrow's fuzzer, runs nightly in CI; `payments/escrows/solana/README.md` says

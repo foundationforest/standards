@@ -1,5 +1,5 @@
 // Blocks. Everything on the wire is blocks, each its length in 4 bytes, big-endian, then its bytes:
-// an entry is three. A package built on hosts (conversations/) frames its own units the same way, and
+// an entry is three. A package built on hosts (hosts/conversations/) frames its own units the same way, and
 // reads them with these.
 
 import { concat, readU32, u32 } from './bytes.ts'

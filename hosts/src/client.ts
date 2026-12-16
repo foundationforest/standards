@@ -8,7 +8,7 @@
 // long (readPages). How large an entry or a file to take is each host's own choice, and each
 // reader's: this skips what is larger than it is told to take, MAX_ENTRY_READ and MAX_FILE_READ
 // unless told otherwise. A host that answers busy is waited on, a short while at most, and sent the
-// same request once more (send). A package built on hosts (conversations/) sends and reads its own
+// same request once more (send). A package built on hosts (hosts/conversations/) sends and reads its own
 // requests with these.
 
 import { sha256 } from '@noble/hashes/sha2.js'

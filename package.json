@@ -3,17 +3,15 @@
   "private": true,
   "license": "Apache-2.0",
   "workspaces": [
-    "old/keys",
     "keys",
     "verifiers",
     "hosts",
-    "conversations",
+    "hosts/conversations",
     "indexes",
-    "proofs",
     "payments/escrows/solana/client"
   ],
   "scripts": {
-    "build": "npm run build -w old/keys && npm run build -w keys && npm run build -w verifiers && npm run build -w hosts && npm run build -w conversations && npm run build -w indexes && npm run build -w proofs && npm run build -w payments/escrows/solana/client",
+    "build": "npm run build -w keys && npm run build -w verifiers && npm run build -w @foundationforest/hosts && npm run build -w hosts/conversations && npm run build -w indexes && npm run build -w payments/escrows/solana/client",
     "check": "npm run check --workspaces"
   },
   "devDependencies": {

@@ -1,5 +1,5 @@
 // Forest hosts: folders on open hosts, each at its main key. Runs in a browser or in Node. See README.md.
-// What conversations/ builds on is exported here too: the byte and text readers, the intake's
+// What hosts/conversations/ builds on is exported here too: the byte and text readers, the intake's
 // refusal, and the client's send and paging.
 
 export { CODES, type Code } from './codes.ts'

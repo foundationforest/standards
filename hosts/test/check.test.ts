@@ -3,7 +3,7 @@
 // back, or takes only small entries, as the host API lets a host choose, nothing fails, and given
 // the payment it asks for, every check runs; so does one that answers a file read with a redirect a
 // reader can follow. Against hosts that break the host API, the check says which promise
-// broke. conversations/test/check.test.ts runs the same with conversations' checks after these.
+// broke. hosts/conversations/test/check.test.ts runs the same with conversations' checks after these.
 
 import assert from 'node:assert/strict'
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http'

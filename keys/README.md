@@ -70,7 +70,7 @@ result gives its secret back.
   the part that varies always comes last, so no label can spell another text.
 - **A label** is any text, used exactly as given, so `Tutoring/Seller` and `tutoring/seller` are two
   profiles; the main way is the markets' `<market>/<role>`
-  ([markets](https://github.com/foundationforest/markets)).
+  ([shapes](https://github.com/foundationforest/shapes)).
 - **The empty label** gives a main key like any other label, from `forest/main/` alone. No
   market's label is empty, so no profile of the person's uses it. Anyone can keep a folder at that
   key; the main way is the person's Profiles folder, which lives at the empty label's main key,
