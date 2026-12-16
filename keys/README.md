@@ -2,6 +2,16 @@
 
 Part of [Forest's standard](../README.md).
 
+## In short
+
+- **What:** The recipe that turns one secret, your seed, into everything a person needs: a separate profile for each role, the key that speaks for each profile, and the keys you hand out for daily work. It also fixes how things are signed and locked (encrypted), so what one app makes, any other can check.
+- **Why it is a shared rule:** If every app made keys its own way, your profiles would be stuck in the app that made them. With one recipe, the same seed opens the same profiles in any app, so leaving an app costs nothing.
+- **Makes impossible:** Getting the seed back from anything made with it. Telling from two of your profiles that they are one person's. ([Promises](#promises))
+- **Leaves open:** how an app keeps your seed, and which profiles it makes for you.
+- **Stops:** It trusts the app that holds the seed: whoever has the seed has every profile. There is no recovery: lose the seed and its profiles are gone, because nobody else ever had them. Everyday signatures would not survive a quantum computer; the main key would. ([Limits](#limits))
+- **Try it:** `npm ci && npm run build` at the repo's root, then `cd keys && npm test`. Node 22.18 or later.
+- **One that follows it:** the [app](https://github.com/foundationforest/app).
+
 ## What it is
 
 Everything a person's seed makes, on their own device: the id of each profile, the main key that

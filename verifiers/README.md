@@ -2,6 +2,16 @@
 
 Part of [Forest's standard](../README.md).
 
+## In short
+
+- **What:** What a verifier signs, and what you can prove with it. A verifier checks something about you, most often that you are one real person, and signs it. From that signature your device makes two proofs: one shows that a checked person is behind a profile, the other shows one reader facts you choose, such as your name.
+- **Why it is a shared rule:** Trust between strangers needs real people who cannot start over. But a profile that showed who you are would leave you no privacy, and a check that lived on the verifier's server would tie you to that verifier. A proof made on your own device solves both: it says "a checked person" and nothing more, any index can check it, and it is yours to carry.
+- **Makes impossible:** Learning from a proof who you are, or which other profiles are yours. A proof does show which verifier's key signed it: that is how an index tells one verifier, or one kind of check, from another. A verifier learning anything your seed makes beyond one number. Making a proof without your seed. ([Promises](#promises))
+- **Leaves open:** whom a verifier checks, how, what it charges and what it keeps. And how much a verifier's word is worth: every proof shows which verifier signed it, and each index decides how much that verifier counts.
+- **Stops:** A verifier can sign for people who do not exist, and nobody sees it happen. It shows only later, in what those people do, and then every proof points back at the verifier that signed. The proofs rest on a one-time setup made by one party, the Forest Foundation, which could fake a proof. Not audited. ([Limits](#limits))
+- **Try it:** build at the root, then `cd verifiers && npm run fetch && npm run compile && npm test`. Compiling needs circom 2.2.3.
+- **One that follows it:** [services/verifier](https://github.com/foundationforest/services/tree/main/verifier).
+
 ## What it is
 
 What a verifier signs, and what a person proves with it. A verifier checks something about a
