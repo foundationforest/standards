@@ -4,10 +4,10 @@ Part of [Forest's standard](../README.md). Down: [conversations](conversations/R
 
 ## In short
 
-- **What:** How a profile's folder is written, kept and read. A folder is everything a profile has said: its listings, reviews and files, each a small signed entry. A host keeps folders online and serves them to anyone, with one public feed of everything it holds, so any index can read all of it.
-- **Why it is a shared rule:** A platform keeps your listings and reviews in its own database, so leaving means losing them. Here a folder belongs to a key only you hold, not to the host, and every host answers the same requests. So a folder can sit at several hosts at once, and move between them whole.
-- **Makes impossible:** Faking or changing an entry: every reader checks every signature itself, so nobody has to trust the host. Writing to your folder without one of your keys. And a host that follows these rules never refuses the update that says you are leaving: the host check tests it. ([Promises](#promises))
-- **Leaves open:** what a host charges, how much it takes, how long it keeps things, and which folders it accepts. Those are each host's own, in plain sight.
+- **What:** How a profile's folder is written, kept and read. A folder is everything a profile has said: its listings and reviews, each a small signed entry, and the files they name. A host keeps folders online and serves them to anyone, with one public feed of every entry it holds, so any index can read all of it.
+- **Why it is a shared rule:** A platform keeps your listings and reviews in its own database, so leaving means losing them. Here a folder belongs to a key only you hold, not to the host, and every host answers the same requests. So a folder can sit at several hosts at once, and move between them.
+- **Makes impossible:** Faking or changing an entry: every reader checks every signature itself, so nobody has to trust the host. Writing to your folder without one of your keys. And a host may not refuse a profile entry no larger than the one it holds, so you can always leave. ([Promises](#promises))
+- **Leaves open:** what a host charges, how much it takes, and which folders it accepts. Those are each host's own, in plain sight.
 - **Stops:** A host can still hide an entry, so a reader asks every host a folder names. A host sees which folders each reader asks for, and when. Deleting is a request: whoever already copied something public still has it. ([Limits](#limits))
 - **Try it:** build at the root, then `cd hosts && npm test`. `npm run check-host -- <address>` checks any running host against these rules.
 - **Next to it:** [conversations](conversations/README.md), how profiles talk through a host. One that follows it: [services/host](https://github.com/foundationforest/services/tree/main/host).
