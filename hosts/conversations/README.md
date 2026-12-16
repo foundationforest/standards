@@ -2,6 +2,16 @@
 
 Part of [Forest's standard](../../README.md), under [hosts](../README.md).
 
+## In short
+
+- **What:** How two profiles talk. A conversation is a list of messages kept at one host, locked (encrypted) with a key only its members hold. A knock is the small note that tells you someone started one with you. A flag says there is news.
+- **Why it is a shared rule:** Finding someone is no use if you cannot write to them, whichever app and host each of you uses. And what you write is nobody else's business. So messages travel through the same hosts as folders, in one format, and a host carries them without being able to read them.
+- **Makes impossible:** Reading or faking a message without the conversation's key. Listing or removing your knocks without a key you allowed. ([Promises](#promises))
+- **Leaves open:** which messages an app shows you, and what a host charges to carry one.
+- **Stops:** The host can tell who talks to whom, and when, from timing. The order of messages is the host's word, and it can hide one. A conversation lives at one host: to move it, its members continue in a new one. ([Limits](#limits))
+- **Try it:** build at the root, then `cd hosts/conversations && npm test`.
+- **Part of:** [hosts](../README.md). One that follows it: [services/host](https://github.com/foundationforest/services/tree/main/host).
+
 ## What it is
 
 How profiles talk: a conversation is items added at one host, locked with a key its members share;

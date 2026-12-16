@@ -1,64 +1,54 @@
-# standard
+# standards
 
-> This page is being rewritten. The directory READMEs are current.
+The rules every Forest app and service shares. They fix only what two strangers' software must agree on: how a seed makes keys, how a folder is written and read, how profiles talk, what a verifier signs, what an index publishes. Each directory holds one page of exact rules, a library that follows them, and tests that try to break them.
 
-Forest lets people offer, deal with and review each other through profiles they own, with no platform in the middle. The standard is the one part everyone shares: the formats, recipes and checks that let any app, host, index or verifier work with any other. Everything else sits on top of it and can be replaced.
+New here? The map of all of Forest is on [the front page](https://github.com/foundationforest). For now Forest is a test network, so anything here can still change.
 
-## The picture
+Found a hole, or something unclear? [Open an issue](https://github.com/foundationforest/standards/issues/new/choose), or write to support@forest.foundation.
 
-- **Your seed.** 32 secret bytes, the one secret behind all your profiles, kept by your app; the main way is a passkey in the password manager you choose. Every key behind your profiles comes from it; access keys, handed out, are random.
-- **Your profiles.** One for each role you play, such as `tutoring/tutor`. Each has a main key that signs what it says. Nothing a profile holds or signs ties it to another, unless one pays the other, a proof on one shows numbers few others have, or both hold something few others do, such as a contact or a photo. When each is written can still hint at it (Limits).
-- **Your folder.** Each profile has one, kept on hosts you choose: its profile entry, its listings and reviews, its photos, and an inbox where others leave you locked messages. Entries can be locked so that only the keys you choose can open them.
-- **Your Profiles folder.** The private folder your seed opens: your stamps and your backups. It lists none of your profiles: any device you start on finds them from your seed.
-- **Access keys.** Keys a profile hands out, to your AI for example, each allowed only what you switch on: read, read the inbox, write, send messages. End one, and each host that has the profile entry ending it takes nothing more it signs; what it wrote stays where it is.
-- **Stamps.** A verifier checks something about you, most often that you are one real person, and signs a stamp to your seed. Your profiles can then prove they come from a stamped seed, without saying who you are or which other profiles are yours.
+## What goes in, and what stays out
 
-## The directories
+A rule is only for what a person cannot see or cannot leave. A forged entry is something nobody could see, so signatures are a rule here. A higher price is something everybody sees and can walk away from, so prices are not.
 
-| Directory | What it is | When it matters |
-|---|---|---|
-| `keys/` | The recipe that makes every key from your seed, and access keys | Whenever an app holds a seed |
-| `verifiers/` | What a verifier signs, and two proofs a device makes from it and anyone checks: the verification proof, that a verifier signed for the seed behind a profile; and the facts proof, some of the facts it found, shown to one reader | When a profile shows it's verified, or shows someone facts about you |
-| `hosts/` | How a profile's folder is written, kept on hosts and read: its entries, public or locked; its profile entry, which lists its access keys and what each may do; its files; and the host API every host answers | Everything a profile says |
-| `hosts/conversations/` | How profiles talk: a conversation is items added at one host, locked with a key its members share; a knock tells a member's folder a conversation is there; a flag tells it there is news | Whenever profiles talk |
-| `indexes/` | What an index publishes, and two proofs a device makes from it and anyone checks: the reports proof, the reports on all your profiles added up, label by label; and the trust proof, the numbers an index holds for one of your profiles, shown on another without naming it | When a profile shows its reports or its trust |
-| `payments/escrows/` | A lockbox on chain that holds a deal's money by a schedule both sides agreed. On Solana, the one place the standard touches a chain | When payments come; no app offers them yet |
+A host, verifier or index that misbehaves in plain sight loses people, because they switch. So the standard has one job: keep switching possible. No rule here tries to stop a service from turning bad, and none covers what a service can decide for itself.
 
-## What's not here
+| Not in here | Whose choice it is |
+|---|---|
+| Prices, limits, how long things are kept | Each host |
+| Whom to check, and how | Each verifier |
+| What counts, and how it ranks | Each index |
+| What a listing or a review holds | Each market's shape, in [shapes](https://github.com/foundationforest/shapes) |
+| How the seed is kept, which services to use, what to show | Each app, with the person |
 
-- What a listing, review, vouch or report holds: [shapes](https://github.com/foundationforest/shapes).
-- The services we run (verifier, host, index, MCP server): [services](https://github.com/foundationforest/services).
-- The app that holds your seed: [app](https://github.com/foundationforest/app).
+## The directories, in reading order
 
-Anyone can run or propose their own of each. Where a README here says **the main way**, it means what our own apps and services do: a convention, never a rule.
+| Directory | What it fixes | Who follows it | One that follows it |
+|---|---|---|---|
+| [keys](keys/README.md) | How one seed makes every id and key, and how things are signed and locked. The same seed gives the same profiles in any app. | Any app that holds a seed | [app](https://github.com/foundationforest/app) |
+| [hosts](hosts/README.md) | How a profile's folder is written, kept and read. Every reader checks every signature itself. | Hosts and apps | [services/host](https://github.com/foundationforest/services/tree/main/host) |
+| [hosts/conversations](hosts/conversations/README.md) | How profiles talk: conversations, and the knock, a small note that tells you one is waiting. A host carries them and cannot read them. | Hosts and apps | [services/host](https://github.com/foundationforest/services/tree/main/host) |
+| [verifiers](verifiers/README.md) | What a verifier signs, and the two proofs your device makes from it: that a checked person is behind a profile, and, for one reader you choose, facts about you such as your name. | Verifiers, apps, anyone checking a proof | [services/verifier](https://github.com/foundationforest/services/tree/main/verifier) |
+| [indexes](indexes/README.md) | What an index must publish, and the two proofs your device makes from it. One adds up the reports on all your profiles. The other carries your trust from one profile to another. Neither shows which profiles are yours. | Indexes, apps, anyone checking a proof | [services/index](https://github.com/foundationforest/services/tree/main/index) |
+| [payments](payments/README.md) | Parked. Nothing in it is in use. | | |
 
-No rule says how hosts and indexes find each other: an index chooses which hosts it reads, and a host makes itself known.
+## How each page is laid out
 
-## Who decides what
+Every directory's README opens with **In short**, a few lines on what the part is and why, then the same seven sections: What it is, How it works, Use it, Run it, Promises, Limits, FAQ. If you read only two sections, read **Promises** (what the part guarantees to anyone building on it, with tests that try to break each promise) and **Limits** (where the part stops).
 
-- **The standard:** only the formats, recipes and checks in these directories.
-- **A market:** its roles, the kinds of entry it defines, such as listings and reviews, and their fields.
-- **A verifier:** whom it stamps, how many stamps each person gets, and what its stamps hold.
-- **A host:** which folders it takes and at what price, how long it keeps what was replaced, and its limits on size and spam.
-- **An index:** which hosts it reads, which profiles it scores and how, and which verifiers count.
-- **An app, with the person:** how the seed is kept, which hosts and services to use, which access keys to hand out and to whom, and which proofs and messages to show.
-- **Each reader:** which verifiers and indexes it trusts, and how much.
+## Run it
+
+With Node 22.18 or later, at the repo's root:
+
+```sh
+npm ci
+npm run build   # every directory, in order
+npm run check   # type checks everywhere
+```
+
+Each directory's own tests are in its **Run it**. `verifiers` and `indexes` compile their circuits first, which needs circom 2.2.3.
 
 ## How it changes
 
-From launch on, nothing here changes in place. A new version sits beside the old one under a new name, and readers skip what they don't know, so old and new apps keep working together. Anyone can propose a change by pull request, and the Forest Foundation reviews it in the open.
-
-## For builders
-
-- **To read Forest:** an index's JSON, such as [ours](https://index.forest.foundation/index.json), or a folder from any host, whose profile entry and proofs you check yourself: [hosts/](hosts/README.md).
-- **To run a host:** answer the host API, then run its check against your address: [hosts/](hosts/README.md#hosts) and [hosts/conversations/](hosts/conversations/README.md#hosts).
-- **To build an app:** [keys/](keys/README.md), then [hosts/](hosts/README.md) and [hosts/conversations/](hosts/conversations/README.md), then [verifiers/](verifiers/README.md) and [indexes/](indexes/README.md).
-- **To act for someone:** use an access key their profile lists.
+After the real launch, a change comes as a new version beside the old one, so old and new apps keep working together. Anyone can propose one by pull request.
 
 Everything here is Apache-2.0 ([LICENSE](LICENSE)).
-
-## Limits
-
-- Each proof's one-time setup was made by one party, the Forest Foundation, which could fake proofs for it. A public setup ceremony is planned once the circuits stop changing and more people use them.
-- There is no seed recovery. Lose the seed, and its profiles are gone.
-- Hosts show when each folder is written. What an app writes close together for several of a person's profiles, such as their first profiles, a new verification on each or proofs renewed, can be guessed to be one person's, more easily the fewer people write then. A stamp written to the Profiles folder beside them ties that moment to the folder's other writes. An app can spread such writes, never hide them.

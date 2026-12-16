@@ -2,6 +2,16 @@
 
 Part of [Forest's standard](../README.md).
 
+## In short
+
+- **What:** What every index must publish, and what you can prove with it. An index reads the hosts and gives each profile numbers, such as how many reports and how much trust. It publishes them as two signed lists. From those lists your device makes two proofs: one adds up the reports on all your profiles, the other carries your trust from one profile to another.
+- **Why it is a shared rule:** Your profiles are not linked, so an index cannot know that the tutor and the seller are one person. Without these proofs a cheat could hide behind a clean profile. With them, reports and trust follow the person, and the index still never learns which profiles are yours. And because every index publishes its lists the same way, any app can make these proofs for any index.
+- **Makes impossible:** Leaving one of your profiles out of a reports total. Learning from a proof which profiles it counted. ([Promises](#promises))
+- **Leaves open:** everything about ranking. Which hosts an index reads, which verifiers it counts, what its numbers mean and how it orders results are each index's own choice. The standard fixes how the two lists are published and proved, not what an index writes in them. For one way to do it, read [the index we run](https://github.com/foundationforest/services/tree/main/index).
+- **Stops:** A list is only as true as its index: an index can write any number it likes, in the open. Where few people share the same numbers, the numbers themselves can point at a profile. The setup is one party's, as in verifiers. A person checked on two seeds has two totals. Not audited. ([Limits](#limits))
+- **Try it:** build at the root, then `cd indexes && npm run fetch && npm run compile && npm test`. Compiling needs circom 2.2.3.
+- **One that follows it:** [services/index](https://github.com/foundationforest/services/tree/main/index).
+
 ## What it is
 
 What an index publishes, and what a person proves with it. An index reads folders from the hosts it
