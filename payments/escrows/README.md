@@ -31,7 +31,7 @@ standard, since nobody runs it once it is deployed. Each chain has its own direc
 Beside the schedule, an escrow may name an **arbiter**: a key that is neither side's and may decide
 any split. Both are optional, fixed when the escrow opens and part of its address. Whoever opens it
 writes them, and the other side reads them before working or paying; a market may suggest an offer
-field that carries them ([markets](https://github.com/foundationforest/markets)). An escrow with no
+field that carries them ([shapes](https://github.com/foundationforest/shapes)). An escrow with no
 schedule has no take-back and no default: a payment made and given at once needs none, and a deal
 with no default should not have one invented for it. Every time is a date fixed at the opening, so
 "3 days after payment" is exact only when the payer opens and pays in one transaction.

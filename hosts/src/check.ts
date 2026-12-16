@@ -2,7 +2,7 @@
 // requests (README.md, Hosts). It writes from two folders of one seed, under the labels in
 // CHECK_LABELS, with access keys it makes, sends each request, and checks every answer and every
 // refusal code: entries and their reads, files, and a folder leaving. A package built on hosts
-// (conversations/) runs these checks (checker, hostChecks), then its own, with the same folders.
+// (hosts/conversations/) runs these checks (checker, hostChecks), then its own, with the same folders.
 //
 // A refusal the host API lets a host make by its own choice is no failure: a profile entry that
 // would make it hold a folder (joining), an entry, a file or a package's own unit it does not take, a

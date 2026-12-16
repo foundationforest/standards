@@ -1,5 +1,5 @@
 // The one error every check throws: a code a host answers with, and why. A package built on this one
-// throws it with codes of its own too (conversations/), so its code is any text, hosts' by default.
+// throws it with codes of its own too (hosts/conversations/), so its code is any text, hosts' by default.
 
 import type { Code } from './codes.ts'
 

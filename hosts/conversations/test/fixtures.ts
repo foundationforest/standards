@@ -9,7 +9,7 @@ import { type ListedKey, type Right } from './lib.ts'
 import { listKey } from './lib.ts'
 
 /** keys/'s pinned vectors: its test seed (bytes 00 01 … 1f), its profiles, access keys, knock keys and folder keys. */
-export const KEYS = JSON.parse(readFileSync(new URL('../../keys/test/vectors.json', import.meta.url), 'utf8'))
+export const KEYS = JSON.parse(readFileSync(new URL('../../../keys/test/vectors.json', import.meta.url), 'utf8'))
 export const SEED = hex.decode(KEYS.seed)
 export const LABEL = 'tutoring/tutor'
 /** The person's main key for tutoring/tutor, and the folder at it. */

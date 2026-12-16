@@ -1,5 +1,5 @@
 // The index key and the signing: a key has one spelling; a signing is exactly its fields, framed as
-// conversations/ frames signed text, signed by the key that reads it; and no other text the
+// hosts/conversations/ frames signed text, signed by the key that reads it; and no other text the
 // standards sign reads as one.
 
 import assert from 'node:assert/strict'

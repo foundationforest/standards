@@ -1,6 +1,6 @@
 // The setups: the proof check keys the library holds are the committed ones, each with its circuit's
 // count of public numbers; and no name this package exports is one keys/, hosts/, verifiers/ or
-// conversations/ exports, so an app imports them side by side.
+// hosts/conversations/ exports, so an app imports them side by side.
 
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -24,12 +24,12 @@ test('the proof check keys in the library are the committed ones', () => {
   }
 })
 
-test('no name exported here is one keys/, hosts/, verifiers/ or conversations/ exports', () => {
+test('no name exported here is one keys/, hosts/, verifiers/ or hosts/conversations/ exports', () => {
   // Every name in an index's export lists, types included.
   const names = (path: string) => new Set([...read(path).matchAll(/export \{([^}]*)\}/g)].flatMap((m) => m[1]!.split(',').map((n) => n.replace(/\btype\b/, '').trim()).filter(Boolean)))
   const ours = names('../src/index.ts')
   assert.ok(ours.has('reportsProof') && ours.has('TrustBody'))
-  for (const other of ['../../keys/src/index.ts', '../../hosts/src/index.ts', '../../verifiers/src/index.ts', '../../conversations/src/index.ts']) {
+  for (const other of ['../../keys/src/index.ts', '../../hosts/src/index.ts', '../../verifiers/src/index.ts', '../../hosts/conversations/src/index.ts']) {
     const shared = [...names(other)].filter((n) => ours.has(n))
     assert.deepEqual(shared, [], other)
   }

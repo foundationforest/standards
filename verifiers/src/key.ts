@@ -1,6 +1,7 @@
 // The verifier key: an EdDSA-Poseidon key on Baby Jubjub, the kind circomlib's
-// EdDSAPoseidonVerifier checks inside a proof. Its math is the service key's of old/keys/, carried
-// here under its own names; nothing here imports old/keys/.
+// EdDSAPoseidonVerifier checks inside a proof. Its math is the service key's of the old keys, carried
+// here under its own names; their last version:
+// https://github.com/foundationforest/standards/tree/116bc004ebf00fb79d2f2e7a6ba37c439a260afa/old/keys
 //
 // Its scalar is the lowest 250 bits of its 32 secret bytes read big-endian. Baby Jubjub's subgroup
 // order l is above 2^250, so that number is already a scalar, with no reduction.

@@ -20,7 +20,7 @@ and event, talking to no network of its own; `devnet/` holds the deploy script a
 ## How it works
 
 A deal: the payer's app reads an offer, whose body its market defines
-([markets](https://github.com/foundationforest/markets)), opens the escrow and pays in; the money
+([shapes](https://github.com/foundationforest/shapes)), opens the escrow and pays in; the money
 waits under the schedule; it leaves by one of the moves; the receipt stays at the escrow's address,
 for a review to point to. A payer with nothing to wait for pays in and out in one transaction
 (`payInOneTap`).

@@ -1,5 +1,5 @@
 // The signing (../README.md, The signing): what an index signs with a list's root. Signed text, as
-// conversations/ frames it: three blocks, each its length in 4 bytes, big-endian, then its bytes:
+// hosts/conversations/ frames it: three blocks, each its length in 4 bytes, big-endian, then its bytes:
 // the canonical text (hosts/'s canonical JSON), an empty block, and the index key's Ed25519
 // signature over the first two with their lengths (hosts/'s signedBytes), checked by keys/'s `check`.
 //

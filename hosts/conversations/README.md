@@ -1,12 +1,12 @@
 # conversations
 
-Part of [Forest's standard](../README.md).
+Part of [Forest's standard](../../README.md), under [hosts](../README.md).
 
 ## What it is
 
 How profiles talk: a conversation is items added at one host, locked with a key its members share;
 a knock tells a member's folder that a conversation is there; a flag tells it there is news. It is
-built on [hosts](../hosts/README.md): its folders, profile entries, access keys and host API, to
+built on [hosts](../README.md): its folders, profile entries, access keys and host API, to
 which it adds six requests. A host can withhold an item but never read or forge one. This README
 is the standard: `src/` does all of it (MAY as in RFC 2119), and `test/` checks it. A code in
 brackets is the error a refusal gives: hosts' `CODES` and this package's `CONVERSATION_CODES`
@@ -15,7 +15,7 @@ brackets is the error a refusal gives: hosts' `CODES` and this package's `CONVER
 ## How it works
 
 The rights `read-conversations` and `write-conversations`, the knock key in the profile entry, and
-the notes that hand out knock secrets are hosts' ([Access keys](../hosts/README.md#access-keys)).
+the notes that hand out knock secrets are hosts' ([Access keys](../README.md#access-keys)).
 A field is spelled one way wherever it appears:
 
 | Field | Spelled |
@@ -26,14 +26,14 @@ A field is spelled one way wherever it appears:
 | `key` | an access key's id: 32 characters of lowercase hex |
 | `host` | an origin, as a profile entry's `hosts` spells one |
 | `time`, `count`, `after` | whole numbers: ms since 1970, a count from 1, a cursor from 0 |
-| `body` | an object of the narrowed JSON ([hosts](../hosts/README.md#entries)) |
+| `body` | an object of the narrowed JSON ([hosts](../README.md#entries)) |
 
 ### Conversations
 
 - **The conversation key** is 32 random bytes (keys' `newKey`), made by whoever starts it, and is
   its one secret: whoever holds it finds, reads and writes the conversation.
 - **The address**, where the host keeps it, is HKDF-SHA512 of the key, with an empty salt and
-  `address` as its info ([keys](../keys/README.md#the-recipe)), 32 bytes, in base58 (`addressOf`).
+  `address` as its info ([keys](../../keys/README.md#the-recipe)), 32 bytes, in base58 (`addressOf`).
   It opens nothing.
 - **The host** is one, the starter's choice, named in the start (the first item) and in every knock,
   since one order needs one host to number it. It numbers the items it takes 1, 2, 3 and so on,
@@ -45,21 +45,21 @@ An item on the wire is two blocks, each its length in 4 bytes, big-endian, then 
 | Block | What it holds |
 |---|---|
 | the outside text | `{ "v": 1, "address": <address>, "files"?: [ … ] }`, canonical as an entry's: all a host reads |
-| the locked bytes | `lockWith(conversation key, signed text)` ([keys](../keys/README.md#locking)) |
+| the locked bytes | `lockWith(conversation key, signed text)` ([keys](../../keys/README.md#locking)) |
 
 - **Signed text** is framed as an entry with no locked bytes: the canonical text, an empty block,
   and the signature, which covers the first two with their lengths. The list and remove requests
   (Knocks and flags) are signed text too. No two kinds share a set of fields, and none has an
   entry's `path`, so a signature never passes for something else. `v` is read first [`version`].
 - **The start** is the first item: `{ v, address, host, folder, key, time, members, continues? }`,
-  signed by the starter's access key ([keys](../keys/README.md#signatures)). `host` is the
+  signed by the starter's access key ([keys](../../keys/README.md#signatures)). `host` is the
   conversation's host; `folder` and `key` name the starter's folder and access key, and `time` is
   the writer's, as in all signed text here. `members` are folder ids, each once, the starter's
   included; they never change. `continues`, `{ host, conversationKey }`, names an earlier
   conversation, and so hands it to every member listed.
 - **A message** is `{ v, address, folder, key, time, body, files? }`: any body, the main way
   `{ "text": … }`, signed by the writer's access key.
-- **Files** a message carries are locked files ([hosts](../hosts/README.md#files)), uploaded to the
+- **Files** a message carries are locked files ([hosts](../README.md#files)), uploaded to the
   conversation's host: outside, the item names each by the locked bytes' hash and size and the type
   `application/octet-stream`; inside, the message names the same files in the same order, with their
   real types and keys. The host keeps them as long as the conversation.
@@ -97,7 +97,7 @@ A knock on the wire is two blocks:
 | Block | What it holds |
 |---|---|
 | the outside text | `{ "v": 1, "to": <folder id>, "knock": <knock id>, "count": <knock key count> }`: all a host reads |
-| the locked bytes | `lock([the folder's knock key of that count], the inside)` ([keys](../keys/README.md#locking)) |
+| the locked bytes | `lock([the folder's knock key of that count], the inside)` ([keys](../../keys/README.md#locking)) |
 
 - **Inside** is canonical text, `{ v, host, conversationKey }`: the conversation's host and key, and
   no signature. The start, signed by its starter, says who started the conversation, who is in it
@@ -128,10 +128,10 @@ A knock on the wire is two blocks:
   `{ v, folder, key, time, request: "remove", knock }`. It closes the knock id at that host: no
   knock or flag with it is taken there again. The id of a knock the host held stays closed for good;
   a host MAY keep only the latest closed ids of knocks it never held, and says how many where it
-  describes itself ([hosts](../hosts/README.md#hosts)). Naming the request in what is signed keeps a
+  describes itself ([hosts](../README.md#hosts)). Naming the request in what is signed keeps a
   copied list request from removing anything.
 - A host drops a folder's knocks when the folder leaves it, or on a delete at `profile`
-  ([hosts](../hosts/README.md#the-profile-entry)); a later `start` drops none. What it closed stays
+  ([hosts](../README.md#the-profile-entry)); a later `start` drops none. What it closed stays
   closed, and when the folder comes back, members knock again.
 
 ### What apps are expected to do
@@ -155,7 +155,7 @@ A knock on the wire is two blocks:
 
 ### Hosts
 
-A host answers six requests beside [hosts'](../hosts/README.md#hosts) five, with the same rules for
+A host answers six requests beside [hosts'](../README.md#hosts) five, with the same rules for
 pages, batches, busy answers and payment. It reads of an item only its outside, and of a knock its
 folder, id and count.
 
@@ -240,7 +240,7 @@ keeps a conversation and its files.
 ### The host check
 
 `npm run check-host -- <origin>`, or `checkHost` from `@foundationforest/conversations/check`, runs
-[hosts' check](../hosts/README.md#the-host-check), then eight more with the same folders: items,
+[hosts' check](../README.md#the-host-check), then eight more with the same folders: items,
 a locked file an item names, knocks, flags, and the list and remove requests, sixteen checks over
 all eleven requests, each ok, failed or unchecked as in hosts'. `conversationChecks` runs the eight
 after hosts' `hostChecks`, with the same `checker`: they write from the folders hosts' first check
@@ -322,8 +322,8 @@ with `blocks`.
 ## Run it
 
 ```
-npm ci && npm run build      # at the root: keys/, hosts/ and conversations/, among the rest, to dist/
-cd conversations
+npm ci && npm run build      # at the root: keys/, hosts/ and hosts/conversations/, among the rest, to dist/
+cd hosts/conversations
 npm run check                # type-check
 npm test                     # everything, on loopback
 npm run measure              # the numbers in What it costs
@@ -373,7 +373,7 @@ by the package's name, as an outside user does, from `dist/`.
 - Opening a knock makes the reader contact the host the knock names, which the sender chose: the
   sender can learn the reader's network address and when it read, and a reader on a server can be
   pointed at a private address.
-- Access keys sign with Ed25519, which is not post-quantum ([keys](../keys/README.md#limits)):
+- Access keys sign with Ed25519, which is not post-quantum ([keys](../../keys/README.md#limits)):
   items and requests alike.
 - Nobody deletes a conversation through the host API.
 - A first knock at a host that charges needs that host's payment.

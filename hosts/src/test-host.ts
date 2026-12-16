@@ -10,7 +10,7 @@
 // ignores. A host someone runs, with its storage and its choices, is a
 // product, and lives outside the standard.
 //
-// A package built on hosts adds its own requests by extending it (conversations/): `paths` and
+// A package built on hosts adds its own requests by extending it (hosts/conversations/): `paths` and
 // `respond` for the requests, `here` for what its checks ask, `names` for the files what it holds
 // names, and `dropped` for what it drops with a folder.
 

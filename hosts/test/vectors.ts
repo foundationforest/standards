@@ -2,7 +2,7 @@
 // tutoring/tutor's main key, access keys, knock key 1 and folder key 1, pinned in
 // keys/test/vectors.json and not repeated here. Signatures here are deterministic; the parts made at
 // random, the phone's note and the locked entry's locked bytes, are pinned as made, so these never
-// change unless the standard does. conversations/test/vectors.ts has the conversation's. `node test/vectors.ts` prints them, keeping the pinned random
+// change unless the standard does. hosts/conversations/test/vectors.ts has the conversation's. `node test/vectors.ts` prints them, keeping the pinned random
 // parts; vectors.test.ts checks them against test/vectors.json, each with a second implementation.
 
 import { existsSync, readFileSync } from 'node:fs'

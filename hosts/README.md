@@ -1,6 +1,6 @@
 # hosts
 
-Part of [Forest's standard](../README.md).
+Part of [Forest's standard](../README.md). Down: [conversations](conversations/README.md).
 
 ## What it is
 
@@ -33,7 +33,7 @@ is a claim only a verification proof backs, which readers check (Proofs).
   prefix. `profile` is a single path: `profile/<anything>` is refused.
 - Apart from `profile` and `proof/`, paths and bodies are the writer's. The main way is the paths
   and bodies of the market the label names, which
-  [markets](https://github.com/foundationforest/markets) keeps. Readers MAY ignore a first segment
+  [shapes](https://github.com/foundationforest/shapes) keeps. Readers MAY ignore a first segment
   they do not know.
 - An entry sits in the folder of the profile that wrote it, so the profile a review is about cannot
   erase it; the one who wrote it can.
@@ -121,7 +121,7 @@ folder; it is the one body every host reads.
   it does not hold (it left, its profile entry there is a delete, or it never named the host), a
   host keeps one entry, that profile entry, so an older one that names it cannot come back: it takes
   and serves no other entry and no file, those the profile entry names included. Beyond entries,
-  [conversations](../conversations/README.md) has it keep the knock ids it closed, and what a
+  [conversations](conversations/README.md) has it keep the knock ids it closed, and what a
   service keeps for itself, such as a balance, is its own. A newer profile entry that names the host
   again is joining, the host's own choice (Hosts), and coming back is moving there again.
 - **`label`** is for markets: the label as keys/'s recipe took it. A host checks only that it is
@@ -131,7 +131,7 @@ folder; it is the one body every host reads.
   count, and its public encryption key while the folder takes knocks; counts only go up (Updates),
   so a folder that took knocks cannot drop the field to stop. Its secret, the knock secret,
   opens knocks. The knock key and the rights `read-conversations` and `write-conversations` (Access
-  keys) are for conversations, which [conversations](../conversations/README.md) explains.
+  keys) are for conversations, which [conversations](conversations/README.md) explains.
   **`folderKey`** is the count of the current folder key, the one new entries are locked with.
 - **`start`** is when the folder started again, at or before the profile entry's own `time`:
   nothing dated before it counts.
@@ -154,8 +154,8 @@ ended.
 |---|---|
 | `read` | is handed the folder keys in its note, so it opens the folder's locked entries |
 | `write` | writes any entry in the folder but `profile`: an entry it signs, naming its id in `key`, counts |
-| `read-conversations` | is handed the knock secrets in its note, and lists and removes the folder's knocks ([conversations](../conversations/README.md)) |
-| `write-conversations` | writes in the folder's conversations: an item it signs counts as the folder's ([conversations](../conversations/README.md)) |
+| `read-conversations` | is handed the knock secrets in its note, and lists and removes the folder's knocks ([conversations](conversations/README.md)) |
+| `write-conversations` | writes in the folder's conversations: an item it signs counts as the folder's ([conversations](conversations/README.md)) |
 
 - A right the reading code does not know grants nothing. A listed key with a field it does not know
   fails the whole profile entry [`profile`]: the field could be a limit, which code that skipped it
@@ -278,7 +278,7 @@ another host.
 | `PUT /v1/files/<sha256>` | the raw bytes, their type | `{ok, error?, message?, payment?}`, `application/json`: 200 when taken, 400 when refused, 413 when too large, 503 when busy |
 | `GET /v1/files/<sha256>` | none | 200, the bytes, with the type they came in with, or a redirect to them (Files); or 404 |
 
-[conversations](../conversations/README.md) adds six more, for conversations, knocks and flags.
+[conversations](conversations/README.md) adds six more, for conversations, knocks and flags.
 
 - A folder is read by POST, its folder id in the body, since the proxies and platforms in front of
   a host log URLs. A host holds only what counts, so that is what both reads serve: of a folder it
