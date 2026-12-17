@@ -9,7 +9,7 @@ schedule set when it opens: what each side may do alone, until when, and what ha
 One program runs every schedule, so a new kind of deal is new parameters, never new code, and an
 escrow that held the money leaves a receipt saying how the deal ended. It is the one program in the
 standard, since nobody runs it once it is deployed. Each chain has its own directory; only
-[`solana/`](solana/README.md) has one, on devnet, Solana's test network.
+[`solana/`](solana/README.md) has one, on devnet, a Solana network where no real money moves.
 
 ## How it works
 

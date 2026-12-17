@@ -21,8 +21,8 @@ and event, talking to no network of its own; `devnet/` holds the deploy script a
 
 A deal: the payer's app reads an offer, whose body its market defines
 ([shapes](https://github.com/foundationforest/shapes)), opens the escrow and pays in; the money
-waits under the schedule; it leaves by one of the moves; the receipt stays at the escrow's address,
-for a review to point to. A payer with nothing to wait for pays in and out in one transaction
+waits under the schedule; it leaves by one of the moves; the receipt stays at the escrow's address.
+A payer with nothing to wait for pays in and out in one transaction
 (`payInOneTap`).
 
 ### The terms in the address
@@ -115,9 +115,8 @@ When an escrow ends, its deposit account closes and the escrow account stays as 
 payer, the recipient, who opened it, the mint, the amount, the arbiter and the schedule, who fronted
 the rent, when the money was there (the mark's time, or the ending's if nobody marked it), whether a
 side stopped it and when, how it ended (`pay`, `refund`, `takeBack`, `agree`, `decide` or `end`),
-when, and what each side got. It never closes or changes, and its address never holds a second deal,
-so the address is what a review can name; what a review holds is its market's. Every change is also
-an event, for an index to read outcomes from the log (`decodeEvents`, which reads only this
+when, and what each side got. It never closes or changes, and its address never holds a second deal.
+Every change is also an event in the log (`decodeEvents`, which reads only this
 program's): `Created` (with the whole schedule), `Funded`, `Stopped`, `Ended`, `Closed`,
 `RecoveredLate`, `RentSwept`.
 
@@ -322,8 +321,8 @@ about 20,000 compute units:
   payer: fund in one transaction.
 - SOL sent to an escrow's address goes to the sponsor by `sweep_rent`; money of another mint sent
   there is lost to everyone.
-- A one-sided receipt is cheap: a payer can pay one base unit to a recipient who signed nothing, and
-  the receipt records who created it.
+- A one-sided receipt is cheap: a payer can pay one base unit to a recipient who signed nothing. The
+  receipt records who created it, and an escrow alone proves no deal.
 - Hook accounts are the client's to find; a missing one fails the transfer, and nothing moves. No
   dollar on devnet names a hook program: one runs only under LiteSVM, as a builtin.
 - Tested, not audited, and no paid review. The fuzzer runs a v0 build, since its runtime runs no v3

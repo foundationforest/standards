@@ -596,7 +596,7 @@ Each is reported, not fixed: fixing it would change a decided rule, or add one.
    associated token account for that mint has no way out, since nothing here signs for it.
 10. **Self-minted tokens** make receipts of any size (High-risk decision 6).
 11. **A one-sided receipt.** A payer can pay a recipient who never signed anything, for one base
-    unit. The receipt says the payer created it, so an index can weigh it as one-sided.
+    unit. The receipt says the payer created it.
 12. **The default is not a promise** (High-risk decision 7). A recipient who
     works under a default to itself can have it stopped the second before the end time, and then
     gets paid only if the payer pays, both agree, or the arbiter decides. A take-back window is not
