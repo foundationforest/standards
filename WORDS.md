@@ -78,6 +78,12 @@ Forest uses plain words for its own things. Each is defined once here, in plain 
 | **piece** | A twentieth of a credit that does not say who paid: a blind token the host signed without seeing (Privacy Pass). |
 | **gift** | Credits a verifier hands out with a check. |
 
+## Paying each other (parked)
+
+| Word | What it means |
+|---|---|
+| **escrow** | A small program on a public chain that holds a deal's money and lets it out only in the ways both sides agreed before the deal. Not in use yet. |
+
 ## The test network
 
 | Word | What it means |
